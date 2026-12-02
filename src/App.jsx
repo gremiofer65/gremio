@@ -1254,8 +1254,17 @@ export default function App() {
     return anios.filter((a) => a === ultimo).length < 12 ? ultimo : ultimo + 1
   }, [maestros.conceptosHonorarios])
 
-  const handleGenerarPeriodosHonorarios = async (anio2) => {
-    const yy = String(anio2).padStart(2, '0')
+  // Año a generar elegido por el usuario (vacío = el sugerido automáticamente)
+  const [anioGenerarHon, setAnioGenerarHon] = useState('')
+
+  const handleGenerarPeriodosHonorarios = async (anioElegido) => {
+    const anio = Number(String(anioElegido).trim())
+    const anioCompleto = anio < 100 ? 2000 + anio : anio
+    if (!Number.isInteger(anioCompleto) || anioCompleto < 2000 || anioCompleto > 2099) {
+      alert('Escriba un año válido de 4 cifras (por ejemplo 2028).')
+      return
+    }
+    const yy = String(anioCompleto % 100).padStart(2, '0')
     const existentes = new Set((maestros.conceptosHonorarios || []).map((c) => String(c).trim().toLowerCase()))
     const nuevos = MESES_HON.map((m) => `Hon ${m} ${yy}`).filter((n) => !existentes.has(n.toLowerCase()))
     if (nuevos.length === 0) {
@@ -1278,6 +1287,7 @@ ${nuevos.join(', ')}`)) return
       conceptosHonorarios: sortAlphabetical([...(prev.conceptosHonorarios || []), ...nuevos])
     }))
     alert(`✅ Se generaron ${nuevos.length} períodos de honorarios de 20${yy}.`)
+    setAnioGenerarHon('')
   }
 
   // Reemplaza el CUIT guardado de una entidad: primero inserta el nuevo y después borra los anteriores,
@@ -5715,15 +5725,35 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                   </div>
                   <div className="flex items-center gap-3">
                     {activeCatalogTab === 'conceptosHonorarios' && catalogSearch.trim() === '' && (
-                      <button
-                        type="button"
-                        onClick={() => handleGenerarPeriodosHonorarios(anioSiguienteHonorarios)}
-                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-600/20 text-blue-300 hover:bg-blue-600 hover:text-white border border-blue-500/30 transition cursor-pointer"
-                        title="Agregar los 12 meses del año (Hon Ene ... Hon Dic)"
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          handleGenerarPeriodosHonorarios(anioGenerarHon || 2000 + anioSiguienteHonorarios)
+                        }}
+                        className="flex items-center gap-1.5"
                       >
-                        <Calendar className="w-3.5 h-3.5" />
-                        <span>Generar períodos 20{String(anioSiguienteHonorarios).padStart(2, '0')}</span>
-                      </button>
+                        <label className="text-slate-400 font-semibold" htmlFor="anio-generar-hon">
+                          Año:
+                        </label>
+                        <input
+                          id="anio-generar-hon"
+                          type="number"
+                          min="2000"
+                          max="2099"
+                          value={anioGenerarHon}
+                          onChange={(e) => setAnioGenerarHon(e.target.value)}
+                          placeholder={String(2000 + anioSiguienteHonorarios)}
+                          className="w-20 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-blue-500"
+                        />
+                        <button
+                          type="submit"
+                          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-600/20 text-blue-300 hover:bg-blue-600 hover:text-white border border-blue-500/30 transition cursor-pointer"
+                          title="Agregar los 12 meses del año elegido (Hon Ene ... Hon Dic)"
+                        >
+                          <Calendar className="w-3.5 h-3.5" />
+                          <span>Generar períodos {anioGenerarHon || 2000 + anioSiguienteHonorarios}</span>
+                        </button>
+                      </form>
                     )}
                     {!['proveedores', 'medicos', 'empleados', 'conceptosGastos', 'conceptosHonorarios', 'ingresosTipos', 'sedes', 'impuestos'].includes(activeCatalogTab) && catalogSearch.trim() === '' && (
                       <button
