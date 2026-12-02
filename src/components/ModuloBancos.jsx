@@ -1,5 +1,6 @@
 import { formatDateDMY, formatDateDMYOrEmpty } from '../utils/fechas'
-import React, { useState, useMemo, useRef } from 'react'
+import { usePasos, IndicadorPasos, BotonesPasos, Paso } from './Pasos'
+import React, { useState, useMemo, useRef, useEffect } from 'react'
 import {
   Landmark,
   FileSpreadsheet,
@@ -32,6 +33,10 @@ import {
   autocompletarExcelConciliacionSindicato,
   ORDEN_CATEGORIAS
 } from '../utils/bankPdfParser'
+
+// Instructivo del generador de extractos agrupado en pasos
+const TITULOS_AYUDA_BANCO = ['Cargar los PDF', 'Autocompletar Excel', 'Guardar el archivo', 'Texto para enviar']
+const grupoPasoAyudaBanco = (idx) => (idx < 3 ? 0 : idx < 6 ? 1 : 2)
 
 export default function ModuloBancos({
   movimientos = [],
@@ -73,6 +78,11 @@ export default function ModuloBancos({
 
   // Estado de Modal de Ayuda (?) Paso a paso para el cliente
   const [isHelpModalOpen, setIsHelpModalOpen] = useState(false)
+  const pasosAyuda = usePasos(TITULOS_AYUDA_BANCO.length)
+  const reiniciarPasosAyuda = pasosAyuda.reiniciar
+  useEffect(() => {
+    if (isHelpModalOpen) reiniciarPasosAyuda()
+  }, [isHelpModalOpen, reiniciarPasosAyuda])
   const [copiedHelp, setCopiedHelp] = useState(false)
 
   const handleCopyHelpText = () => {
@@ -2044,9 +2054,10 @@ Ok`
             </div>
 
             {/* MODAL BODY */}
-            <div className="p-4 sm:p-6 overflow-y-auto space-y-5">
-              {/* PASOS NUMERADOS VISUALES */}
-              <div className="space-y-2">
+            <div ref={pasosAyuda.contenedorRef} className="p-4 sm:p-6 overflow-y-auto space-y-5">
+              <IndicadorPasos pasos={TITULOS_AYUDA_BANCO} paso={pasosAyuda.paso} onIr={pasosAyuda.irA} className="pb-3 border-b border-slate-800" />
+              {/* PASOS NUMERADOS VISUALES (agrupados en pasos del asistente) */}
+              <div className={pasosAyuda.paso < 3 ? 'space-y-2' : 'hidden'}>
                 {[
                   {
                     num: '1',
@@ -2117,7 +2128,7 @@ Ok`
                 ].map((step, idx) => (
                   <div
                     key={idx}
-                    className="flex items-start gap-3 p-2.5 sm:p-3 rounded-xl bg-slate-950/60 border border-slate-800/80 hover:border-slate-700 transition"
+                    className={`${grupoPasoAyudaBanco(idx) === pasosAyuda.paso ? 'flex' : 'hidden'} items-start gap-3 p-2.5 sm:p-3 rounded-xl bg-slate-950/60 border border-slate-800/80 hover:border-slate-700 transition`}
                   >
                     <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-sky-600/20 text-sky-400 border border-sky-500/30 font-black text-xs flex items-center justify-center shrink-0 mt-0.5">
                       {step.num}
@@ -2139,6 +2150,7 @@ Ok`
                 ))}
               </div>
 
+              <Paso n={3} paso={pasosAyuda.paso}>
               {/* TEXTO EXACTO COPIABLE PARA ENVIAR AL CLIENTE */}
               <div className="p-4 bg-slate-950 border border-amber-500/30 rounded-xl space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -2177,6 +2189,7 @@ Reemplazar Archivo - Click
 Ok`}
                 </pre>
               </div>
+              </Paso>
             </div>
 
             {/* MODAL FOOTER */}
@@ -2184,13 +2197,20 @@ Ok`}
               <span className="text-xs text-slate-400">
                 Puedes consultar esta guía en cualquier momento haciendo clic en (?)
               </span>
-              <button
-                type="button"
-                onClick={() => setIsHelpModalOpen(false)}
-                className="px-5 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-lg transition cursor-pointer"
-              >
-                Entendido / Cerrar
-              </button>
+              <div className="flex items-center gap-2">
+                <BotonesPasos
+                  pasos={pasosAyuda}
+                  botonFinal={
+                    <button
+                      type="button"
+                      onClick={() => setIsHelpModalOpen(false)}
+                      className="px-5 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-lg transition cursor-pointer"
+                    >
+                      Entendido / Cerrar
+                    </button>
+                  }
+                />
+              </div>
             </div>
           </div>
         </div>

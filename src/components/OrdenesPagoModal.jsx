@@ -1,5 +1,6 @@
 import { formatDateDMY, formatDateDMYOrEmpty } from '../utils/fechas'
-import React, { useState, useMemo } from 'react'
+import { usePasos, Paso, IndicadorPasos, BotonesPasos } from './Pasos'
+import React, { useState, useMemo, useEffect } from 'react'
 import {
   FileText,
   Printer,
@@ -7,6 +8,8 @@ import {
   X,
   Receipt
 } from 'lucide-react'
+
+const TITULOS_PASOS_OP = ['Beneficiario y comprobantes', 'Retenciones', 'Medios de pago']
 
 export default function OrdenesPagoModal({
   isOpen = false,
@@ -58,6 +61,19 @@ export default function OrdenesPagoModal({
 
   // Vista Previa de Impresión
   const [showPrintPreview, setShowPrintPreview] = useState(false)
+
+  // Orden de pago por pasos
+  const pasosOP = usePasos(TITULOS_PASOS_OP.length, {
+    validar: (paso) => {
+      if (paso === 0 && !beneficiario) return 'Seleccione el beneficiario de la Orden de Pago.'
+      if (paso === 0 && selectedMovIds.length === 0) return 'Seleccione al menos un comprobante a cancelar.'
+      return null
+    }
+  })
+  const reiniciarPasosOP = pasosOP.reiniciar
+  useEffect(() => {
+    if (isOpen) reiniciarPasosOP()
+  }, [isOpen, reiniciarPasosOP])
 
   // Lista de todos los beneficiarios posibles (médicos + proveedores + empleados)
   const allBeneficiarios = useMemo(() => {
@@ -211,7 +227,9 @@ export default function OrdenesPagoModal({
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1 custom-scrollbar">
+        <div ref={pasosOP.contenedorRef} className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1 custom-scrollbar">
+          <IndicadorPasos pasos={TITULOS_PASOS_OP} paso={pasosOP.paso} onIr={pasosOP.irA} className="pb-3 border-b border-slate-800" />
+          <Paso n={0} paso={pasosOP.paso} className="space-y-5">
           {/* Fila 1: Beneficiario + Fecha + Nro OP */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
             <div className="relative sm:col-span-1">
@@ -360,7 +378,9 @@ export default function OrdenesPagoModal({
               <span className="text-sm font-bold text-white">{fmtMoney(totalFacturasSeleccionadas)}</span>
             </div>
           </div>
+          </Paso>
 
+          <Paso n={1} paso={pasosOP.paso} className="space-y-5">
           {/* Fila 3: Retenciones Fiscales Practicadas */}
           <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-2">
             <span className="text-xs font-bold text-slate-200 block">
@@ -417,7 +437,9 @@ export default function OrdenesPagoModal({
               <span className="font-bold text-amber-400">{fmtMoney(totalRetenciones)}</span>
             </div>
           </div>
+          </Paso>
 
+          <Paso n={2} paso={pasosOP.paso} className="space-y-5">
           {/* Fila 4: Detalle de Medios de Pago Entregados */}
           <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-3">
             <div className="flex justify-between items-center">
@@ -568,6 +590,7 @@ export default function OrdenesPagoModal({
               className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-blue-500"
             />
           </div>
+          </Paso>
         </div>
 
         {/* Footer Actions */}
@@ -580,6 +603,9 @@ export default function OrdenesPagoModal({
             Cancelar
           </button>
           <div className="flex items-center gap-2">
+            <BotonesPasos
+              pasos={pasosOP}
+              botonFinal={
             <button
               type="button"
               onClick={handleConfirmarOP}
@@ -589,6 +615,8 @@ export default function OrdenesPagoModal({
               <CheckCircle2 className="w-4 h-4" />
               <span>Emitir Orden de Pago</span>
             </button>
+              }
+            />
           </div>
         </div>
       </div>

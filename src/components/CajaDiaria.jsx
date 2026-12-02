@@ -1,6 +1,7 @@
 import { formatDateDMY, formatDateDMYOrEmpty } from '../utils/fechas'
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import * as XLSX from 'xlsx'
+import { usePasos, Paso, IndicadorPasos, BotonesPasos } from './Pasos'
 import {
   PlusCircle,
   TrendingUp,
@@ -139,6 +140,9 @@ function parseCajaChunkName(nombre) {
   }
   return null
 }
+
+const TITULOS_PASOS_MOV_CAJA = ['Movimiento', 'Cheque y comprobante']
+const TITULOS_PASOS_DEPOSITO = ['Elegir cheque', 'Cuenta y confirmar']
 
 export default function CajaDiaria({
   currentUser,
@@ -536,6 +540,20 @@ export default function CajaDiaria({
 
   // Modal para calculadora de arqueo
   const [isArqueoModalOpen, setIsArqueoModalOpen] = useState(false)
+
+  // Modales por pasos
+  const pasosMovCaja = usePasos(TITULOS_PASOS_MOV_CAJA.length)
+  const pasosDep = usePasos(TITULOS_PASOS_DEPOSITO.length, {
+    validar: (paso) => (paso === 0 && !selectedChequeToDeposit ? 'Seleccione el cheque a depositar.' : null)
+  })
+  const reiniciarPasosMovCaja = pasosMovCaja.reiniciar
+  const reiniciarPasosDep = pasosDep.reiniciar
+  useEffect(() => {
+    if (isModalOpen) reiniciarPasosMovCaja()
+  }, [isModalOpen, reiniciarPasosMovCaja])
+  useEffect(() => {
+    if (isDepositarModalOpen) reiniciarPasosDep()
+  }, [isDepositarModalOpen, reiniciarPasosDep])
   const [billetesTemp, setBilletesTemp] = useState({})
   const [recuentoDirectoInput, setRecuentoDirectoInput] = useState('')
 
@@ -1929,7 +1947,9 @@ export default function CajaDiaria({
               </button>
             </div>
 
-            <form onSubmit={handleSaveMovimiento} className="p-5 space-y-4 max-h-[80vh] overflow-y-auto custom-scrollbar">
+            <form ref={pasosMovCaja.contenedorRef} noValidate onSubmit={pasosMovCaja.onSubmitPasos(handleSaveMovimiento)} className="p-5 space-y-4 max-h-[80vh] overflow-y-auto custom-scrollbar">
+              <IndicadorPasos pasos={TITULOS_PASOS_MOV_CAJA} paso={pasosMovCaja.paso} onIr={pasosMovCaja.irA} className="pb-3 border-b border-slate-800" />
+              <Paso n={0} paso={pasosMovCaja.paso}>
               {/* Selector Categoría & Medio de Pago */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -2036,7 +2056,9 @@ export default function CajaDiaria({
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-base font-bold text-white focus:outline-none focus:border-blue-500"
                 />
               </div>
+              </Paso>
 
+              <Paso n={1} paso={pasosMovCaja.paso}>
               {/* Interruptor para chequear si es Cheque y registrar en Cartera */}
               {modalTipo === 'ingreso' && (
                 <div className="p-3 bg-amber-950/20 border border-amber-500/30 rounded-xl space-y-3">
@@ -2159,6 +2181,7 @@ export default function CajaDiaria({
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500"
                 />
               </div>
+              </Paso>
 
               {/* Botones de guardar */}
               <div className="pt-3 border-t border-slate-800 flex justify-end gap-2.5">
@@ -2169,6 +2192,9 @@ export default function CajaDiaria({
                 >
                   Cancelar
                 </button>
+                <BotonesPasos
+                  pasos={pasosMovCaja}
+                  botonFinal={
                 <button
                   type="submit"
                   className={`px-5 py-2 rounded-xl text-white text-sm font-bold shadow-lg transition cursor-pointer ${
@@ -2181,6 +2207,8 @@ export default function CajaDiaria({
                 >
                   {isChequeEntry ? 'Guardar Cheque en Caja y Cartera' : 'Guardar'}
                 </button>
+                  }
+                />
               </div>
             </form>
           </div>
@@ -2204,11 +2232,13 @@ export default function CajaDiaria({
               </button>
             </div>
 
-            <div className="p-5 space-y-4 max-h-[78vh] overflow-y-auto custom-scrollbar">
+            <div ref={pasosDep.contenedorRef} className="p-5 space-y-4 max-h-[78vh] overflow-y-auto custom-scrollbar">
+              <IndicadorPasos pasos={TITULOS_PASOS_DEPOSITO} paso={pasosDep.paso} onIr={pasosDep.irA} className="pb-3 border-b border-slate-800" />
               <p className="text-xs text-slate-300">
                 Selecciona el cheque en cartera que vas a depositar en el banco hoy ({formatDateDMY(selectedDate)}). Al confirmar, se registrará en la <strong>Caja Diaria</strong> y se <strong>bajará de la Cartera de Cheques</strong> (marcado como Cobrado / Depositado).
               </p>
 
+              <Paso n={1} paso={pasosDep.paso}>
               {/* Selector de Cuenta Bancaria Destino */}
               <div>
                 <label className="block text-xs font-semibold text-slate-400 mb-1">Cuenta Bancaria Destino *</label>
@@ -2223,7 +2253,9 @@ export default function CajaDiaria({
                   <option value="Banco Provincia (Cuenta Operativa)">Banco Provincia (Cuenta Operativa)</option>
                 </select>
               </div>
+              </Paso>
 
+              <Paso n={0} paso={pasosDep.paso}>
               {/* Lista de Cheques Disponibles en Cartera */}
               <div className="space-y-2">
                 <label className="block text-xs font-semibold text-slate-400">
@@ -2281,7 +2313,9 @@ export default function CajaDiaria({
                   </div>
                 )}
               </div>
+              </Paso>
 
+              <Paso n={1} paso={pasosDep.paso}>
               {/* Resumen del Depósito */}
               {selectedChequeToDeposit && (
                 <div className="bg-amber-950/20 border border-amber-500/30 p-3.5 rounded-xl flex items-center justify-between">
@@ -2294,6 +2328,7 @@ export default function CajaDiaria({
                   </span>
                 </div>
               )}
+              </Paso>
 
               {/* Botones */}
               <div className="pt-3 border-t border-slate-800 flex justify-end gap-2.5">
@@ -2304,6 +2339,9 @@ export default function CajaDiaria({
                 >
                   Cancelar
                 </button>
+                <BotonesPasos
+                  pasos={pasosDep}
+                  botonFinal={
                 <button
                   type="button"
                   disabled={!selectedChequeToDeposit}
@@ -2313,6 +2351,8 @@ export default function CajaDiaria({
                   <ArrowDownCircle className="w-4 h-4" />
                   <span>Confirmar Depósito & Bajar de Cartera</span>
                 </button>
+                  }
+                />
               </div>
             </div>
           </div>

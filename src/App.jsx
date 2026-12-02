@@ -6,6 +6,7 @@ import LibroIvaCompras from './components/LibroIvaCompras'
 import OrdenesPagoModal from './components/OrdenesPagoModal'
 import LoginPin, { CambiarPinModal, nombreDeUsuario, recordarUsuario } from './components/LoginPin'
 import CierrePorInactividad from './components/CierrePorInactividad'
+import { usePasos, Paso, IndicadorPasos, BotonesPasos } from './components/Pasos'
 // Módulos pesados (Excel, lector de PDF bancarios) se cargan recién cuando se abre su pestaña
 const CajaDiaria = lazy(() => import('./components/CajaDiaria'))
 const ModuloBancos = lazy(() => import('./components/ModuloBancos'))
@@ -594,6 +595,8 @@ const defaultMaestrosCuit = {
   'CHIVILCOY S.A.': '30-55298014-6',
   'FRIGORIFICO Y MATADERO CHIVILCOY S.A.': '30-63153679-0'
 }
+
+const TITULOS_AYUDA_CHEQUES = ['Pendiente', 'Imputar', 'Volver a pendiente', 'Otros estados', 'Texto rápido']
 
 export default function App() {
   // Authentication State con Supabase Auth
@@ -1473,6 +1476,11 @@ export default function App() {
   const [chequeFilterEstado, setChequeFilterEstado] = useState('TODOS') // 'TODOS' | 'VENCIDO' | 'HOY' | 'POR_VENCER' | 'PAGADOS' | 'PENDIENTES'
   const [chequeFilterMes, setChequeFilterMes] = useState('TODOS')
   const [isChequeHelpModalOpen, setIsChequeHelpModalOpen] = useState(false)
+  const pasosAyudaCheq = usePasos(TITULOS_AYUDA_CHEQUES.length)
+  const reiniciarPasosAyudaCheq = pasosAyudaCheq.reiniciar
+  useEffect(() => {
+    if (isChequeHelpModalOpen) reiniciarPasosAyudaCheq()
+  }, [isChequeHelpModalOpen, reiniciarPasosAyudaCheq])
   const [copiedChequeHelp, setCopiedChequeHelp] = useState(false)
 
   const handleCopyChequeHelpText = () => {
@@ -1504,6 +1512,21 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [modalType, setModalType] = useState('EGRESO') // 'EGRESO' | 'MEDICO' | 'INGRESO'
+
+  // Modal de carga por pasos (médicos tienen un paso extra de prestaciones)
+  const titulosPasosMov =
+    modalType === 'MEDICO'
+      ? ['Médico y comprobante', 'Prestaciones', 'Importes', 'Pago']
+      : modalType === 'INGRESO'
+        ? ['Datos del ingreso', 'Importes', 'Cobro']
+        : ['Proveedor y comprobante', 'Importes', 'Pago']
+  const pasosMov = usePasos(titulosPasosMov.length)
+  const reiniciarPasosMov = pasosMov.reiniciar
+  // Cada vez que se abre el modal arranca desde el primer paso
+  useEffect(() => {
+    if (isModalOpen) reiniciarPasosMov()
+  }, [isModalOpen, modalType, reiniciarPasosMov])
+
   const [editingId, setEditingId] = useState(null)
   const [isDropdownOpen, setIsDropdownOpen] = useState(false)
   const [entitySearchFilter, setEntitySearchFilter] = useState('')
@@ -6213,7 +6236,9 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
             </div>
 
             {/* MODAL BODY */}
-            <div className="p-4 sm:p-6 overflow-y-auto space-y-5">
+            <div ref={pasosAyudaCheq.contenedorRef} className="p-4 sm:p-6 overflow-y-auto space-y-5">
+              <IndicadorPasos pasos={TITULOS_AYUDA_CHEQUES} paso={pasosAyudaCheq.paso} onIr={pasosAyudaCheq.irA} className="pb-3 border-b border-slate-800" />
+              <Paso n={0} paso={pasosAyudaCheq.paso}>
               {/* 1. ¿QUÉ SIGNIFICA PENDIENTE? */}
               <div className="p-3.5 bg-slate-950/70 border border-slate-800 rounded-xl space-y-1.5">
                 <h4 className="text-xs sm:text-sm font-bold text-sky-400 flex items-center gap-2">
@@ -6224,7 +6249,9 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                   Un cheque está en estado <span className="text-amber-400 font-semibold">"Pendiente"</span> (o <em>Activo en Cartera / Por Vencer / Vencido</em>) mientras <strong>no posea una Fecha de Pago / Cobro</strong> cargada. Esto indica que el cheque está emitido o recibido, pero su monto todavía no fue cobrado ni debitado formalmente en el banco.
                 </p>
               </div>
+              </Paso>
 
+              <Paso n={1} paso={pasosAyudaCheq.paso}>
               {/* 2. PASO A PASO: CÓMO SACARLO DE PENDIENTE E IMPUTARLO */}
               <div className="space-y-2">
                 <h4 className="text-xs sm:text-sm font-bold text-emerald-400 flex items-center gap-2">
@@ -6271,7 +6298,9 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                   ))}
                 </div>
               </div>
+              </Paso>
 
+              <Paso n={2} paso={pasosAyudaCheq.paso}>
               {/* 3. ¿CÓMO VOLVER A DEJARLO PENDIENTE? */}
               <div className="p-3.5 bg-slate-950/70 border border-slate-800 rounded-xl space-y-1.5">
                 <h4 className="text-xs sm:text-sm font-bold text-amber-400 flex items-center gap-2">
@@ -6282,7 +6311,9 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                   Abre nuevamente el cheque haciendo clic sobre él, baja a <strong className="text-white">"Estado y Medio de Pago"</strong> y presiona el botón <span className="text-amber-400 font-bold border border-amber-500/30 px-1.5 py-0.5 rounded bg-amber-500/10">Dejar Pendiente</span>. Esto borrará la fecha de pago. Luego presiona <strong>"Guardar Cambios"</strong> y volverá a figurar como pendiente.
                 </p>
               </div>
+              </Paso>
 
+              <Paso n={3} paso={pasosAyudaCheq.paso}>
               {/* 4. OTROS ESTADOS: ANULADOS, DEVUELTOS Y CADUCADOS */}
               <div className="p-3.5 bg-slate-950/70 border border-slate-800 rounded-xl space-y-2">
                 <h4 className="text-xs sm:text-sm font-bold text-purple-400 flex items-center gap-2">
@@ -6307,7 +6338,9 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                   </div>
                 </div>
               </div>
+              </Paso>
 
+              <Paso n={4} paso={pasosAyudaCheq.paso}>
               {/* 5. TEXTO RÁPIDO COPIABLE */}
               <div className="p-4 bg-slate-950 border border-amber-500/30 rounded-xl space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -6349,6 +6382,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
 - Abre el cheque haciendo clic sobre él, presiona "Dejar Pendiente" y guarda los cambios.`}
                 </pre>
               </div>
+              </Paso>
             </div>
 
             {/* MODAL FOOTER */}
@@ -6356,13 +6390,20 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
               <span className="text-xs text-slate-400">
                 Puedes consultar esta guía en cualquier momento desde el botón (?)
               </span>
-              <button
-                type="button"
-                onClick={() => setIsChequeHelpModalOpen(false)}
-                className="px-5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg transition cursor-pointer"
-              >
-                Entendido / Cerrar
-              </button>
+              <div className="flex items-center gap-2">
+                <BotonesPasos
+                  pasos={pasosAyudaCheq}
+                  botonFinal={
+                    <button
+                      type="button"
+                      onClick={() => setIsChequeHelpModalOpen(false)}
+                      className="px-5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg transition cursor-pointer"
+                    >
+                      Entendido / Cerrar
+                    </button>
+                  }
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -6455,7 +6496,9 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={handleSaveMovement} className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
+            <form ref={pasosMov.contenedorRef} noValidate onSubmit={pasosMov.onSubmitPasos(handleSaveMovement)} className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
+              <IndicadorPasos pasos={titulosPasosMov} paso={pasosMov.paso} onIr={pasosMov.irA} className="pb-3 border-b border-slate-800" />
+              <Paso n={0} paso={pasosMov.paso}>
               {/* Dynamic Entity and Invoice Input Fields Ordered so Entity is chosen FIRST */}
               {modalType === 'MEDICO' ? (
                 <>
@@ -6986,9 +7029,11 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500 leading-relaxed font-sans"
                 ></textarea>
               </div>
+              </Paso>
 
               {/* Importes según el tipo */}
               {modalType === 'EGRESO' && (
+                <Paso n={1} paso={pasosMov.paso}>
                 <div className="bg-slate-950 p-3.5 sm:p-4 rounded-xl border border-slate-800 space-y-3">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-800">
                     <span className="text-xs font-bold text-slate-200">
@@ -7128,9 +7173,11 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                     </div>
                   )}
                 </div>
+                </Paso>
               )}
 
               {modalType === 'MEDICO' && (
+                <Paso n={1} paso={pasosMov.paso}>
                 <div className="bg-slate-950 p-3.5 sm:p-4 rounded-xl border border-slate-800 space-y-4">
                   {/* Assistant / Breakdown Engine con prestaciones y valores independientes */}
                   <div className="bg-slate-900/90 p-3.5 sm:p-4 rounded-xl border border-blue-500/20 space-y-3.5">
@@ -7544,6 +7591,13 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                       )
                     })()}
                   </div>
+                </div>
+                </Paso>
+              )}
+
+              {modalType === 'MEDICO' && (
+                <Paso n={2} paso={pasosMov.paso}>
+                <div className="bg-slate-950 p-3.5 sm:p-4 rounded-xl border border-slate-800 space-y-4">
 
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
                     <label className="flex items-center gap-2.5 cursor-pointer select-none">
@@ -7618,10 +7672,12 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                     </div>
                   </div>
                 </div>
+                </Paso>
               )}
 
               {/* MODAL INGRESO: CAMPOS SEPARADOS PARA CFL, CENS, BILLETERAS, POLICLÍNICA */}
               {modalType === 'INGRESO' && (
+                <Paso n={1} paso={pasosMov.paso}>
                 <div className="bg-slate-950 p-3 sm:p-4 rounded-xl border border-slate-800 space-y-4">
                   <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                     <p className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -7793,9 +7849,11 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                     </div>
                   </div>
                 </div>
+                </Paso>
               )}
 
               {/* Pago / Cheque / Medio de Pago */}
+              <Paso n={pasosMov.total - 1} paso={pasosMov.paso}>
               <div className="bg-slate-950/70 p-3.5 sm:p-4 rounded-xl border border-slate-800/90 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -8177,6 +8235,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                   </div>
                 )}
               </div>
+              </Paso>
 
               {/* Submit / Action Buttons */}
               <div className="pt-3 sm:pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
@@ -8213,12 +8272,17 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                   >
                     Cancelar
                   </button>
-                  <button
-                    type="submit"
-                    className="px-4 sm:px-5 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30 transition cursor-pointer font-medium"
-                  >
-                    {editingId ? 'Guardar Cambios' : 'Guardar Movimiento'}
-                  </button>
+                  <BotonesPasos
+                    pasos={pasosMov}
+                    botonFinal={
+                      <button
+                        type="submit"
+                        className="px-4 sm:px-5 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30 transition cursor-pointer font-medium"
+                      >
+                        {editingId ? 'Guardar Cambios' : 'Guardar Movimiento'}
+                      </button>
+                    }
+                  />
                 </div>
               </div>
             </form>
