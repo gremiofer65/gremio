@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react'
+import { USUARIOS_LOGIN } from '../config/usuariosLogin'
+import { marcarActividad } from './CierrePorInactividad'
 import { ShieldCheck, AlertCircle, Loader2, LogIn, KeyRound, User, X, ArrowLeft, UserPlus } from 'lucide-react'
 
 // Usuarios que ya ingresaron en ESTA PC (nombre + email). Se guardan solo en el navegador,
@@ -29,8 +31,23 @@ const olvidarUsuario = (email) => {
   return list
 }
 
-export const nombreDeUsuario = (user) =>
-  user?.user_metadata?.nombre || (user?.email ? user.email.split('@')[0].toUpperCase() : 'Usuario')
+const esUsuarioFijo = (email) =>
+  USUARIOS_LOGIN.some((u) => u.email.toLowerCase() === String(email || '').toLowerCase())
+
+// Usuarios fijos de la configuración + los que ya ingresaron en esta PC (sin repetir)
+const listaUsuarios = () => {
+  const extra = leerUsuariosGuardados().filter((u) => !esUsuarioFijo(u.email))
+  return [...USUARIOS_LOGIN, ...extra].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+}
+
+export const nombreDeUsuario = (user) => {
+  const fijo = USUARIOS_LOGIN.find((u) => u.email.toLowerCase() === String(user?.email || '').toLowerCase())
+  return (
+    user?.user_metadata?.nombre ||
+    fijo?.nombre ||
+    (user?.email ? user.email.split('@')[0].toUpperCase() : 'Usuario')
+  )
+}
 
 const traducirError = (error) => {
   if (!error) return ''
@@ -40,13 +57,18 @@ const traducirError = (error) => {
 }
 
 export default function LoginPin({ supabase }) {
-  const [usuarios, setUsuarios] = useState(leerUsuariosGuardados)
+  const [usuarios, setUsuarios] = useState(listaUsuarios)
   const [seleccionado, setSeleccionado] = useState(null) // { nombre, email }
-  const [modoNuevo, setModoNuevo] = useState(() => leerUsuariosGuardados().length === 0)
+  const [modoNuevo, setModoNuevo] = useState(() => listaUsuarios().length === 0)
   const [email, setEmail] = useState('')
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
   const [cargando, setCargando] = useState(false)
+  const [avisoInactividad] = useState(() => {
+    const v = sessionStorage.getItem('cierre_por_inactividad') === '1'
+    sessionStorage.removeItem('cierre_por_inactividad')
+    return v
+  })
   const pinRef = useRef(null)
 
   useEffect(() => {
@@ -67,6 +89,8 @@ export default function LoginPin({ supabase }) {
     if (!mail || !pin) return
     setError('')
     setCargando(true)
+    // Cuenta como actividad: evita que un registro viejo de inactividad cierre la sesión recién abierta
+    marcarActividad()
     try {
       const { data, error: err } = await supabase.auth.signInWithPassword({ email: mail, password: pin })
       if (err) {
@@ -86,7 +110,8 @@ export default function LoginPin({ supabase }) {
 
   const quitar = (u) => {
     if (!window.confirm(`¿Quitar a ${u.nombre} de la lista de esta PC?\n\nPodrá volver a agregarse con "Otro usuario".`)) return
-    const list = olvidarUsuario(u.email)
+    olvidarUsuario(u.email)
+    const list = listaUsuarios()
     setUsuarios(list)
     if (list.length === 0) setModoNuevo(true)
   }
@@ -106,6 +131,12 @@ export default function LoginPin({ supabase }) {
         </div>
 
         <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6">
+          {avisoInactividad && !error && (
+            <div className="bg-amber-500/10 border border-amber-500/30 text-amber-300 px-4 py-2.5 rounded-xl text-xs">
+              La sesión se cerró por 10 minutos de inactividad. Vuelva a ingresar.
+            </div>
+          )}
+
           {error && (
             <div className="bg-rose-500/15 border border-rose-500/30 text-rose-300 px-4 py-2.5 rounded-xl text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
@@ -136,6 +167,7 @@ export default function LoginPin({ supabase }) {
                       </span>
                       <span className="text-sm font-bold text-white text-center leading-tight">{u.nombre}</span>
                     </button>
+                    {!esUsuarioFijo(u.email) && (
                     <button
                       type="button"
                       onClick={() => quitar(u)}
@@ -144,6 +176,7 @@ export default function LoginPin({ supabase }) {
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
+                    )}
                   </div>
                 ))}
               </div>

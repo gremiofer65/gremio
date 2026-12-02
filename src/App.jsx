@@ -4,6 +4,7 @@ import { supabase } from './lib/supabaseClient'
 import LibroIvaCompras from './components/LibroIvaCompras'
 import OrdenesPagoModal from './components/OrdenesPagoModal'
 import LoginPin, { CambiarPinModal, nombreDeUsuario, recordarUsuario } from './components/LoginPin'
+import CierrePorInactividad from './components/CierrePorInactividad'
 // Módulos pesados (Excel, lector de PDF bancarios) se cargan recién cuando se abre su pestaña
 const CajaDiaria = lazy(() => import('./components/CajaDiaria'))
 const ModuloBancos = lazy(() => import('./components/ModuloBancos'))
@@ -3529,6 +3530,9 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
 
   return (
     <div className="flex h-screen print:h-auto print:min-h-0 print:overflow-visible print:block bg-slate-950 text-slate-100 overflow-hidden font-sans relative">
+      {/* Cierre automático de sesión tras 10 minutos sin uso */}
+      <CierrePorInactividad activo={isAuthenticated} minutos={10} onCerrar={handleLogout} />
+
       {pinModal && authUser && (
         <CambiarPinModal
           supabase={supabase}
