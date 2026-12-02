@@ -2485,8 +2485,14 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
     setFormData((prev) => {
       const updated = { ...prev, [field]: value }
 
-      if (field === 'fecha' && !editingId) {
-        const autoPeriod = getPeriodFromDate(value, meses)
+      // Período contable automático (solo en cargas nuevas y si no se eligió a mano):
+      //  - con fecha de pago -> mes del PAGO (ej. factura de noviembre pagada en diciembre = DICIEMBRE)
+      //  - pendiente de pago -> mes de la fecha del comprobante
+      if (field === 'mesPeriodo') {
+        updated.periodoManual = true
+      } else if (!editingId && !prev.periodoManual && (field === 'fecha' || field === 'fechaPago')) {
+        const fechaBase = updated.fechaPago || updated.fecha
+        const autoPeriod = getPeriodFromDate(fechaBase, meses)
         if (autoPeriod) {
           updated.mesPeriodo = autoPeriod
         }
