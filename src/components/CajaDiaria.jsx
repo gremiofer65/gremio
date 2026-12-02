@@ -23,7 +23,9 @@ import {
   FileText,
   ArrowDownCircle,
   Cloud,
-  RefreshCw
+  RefreshCw,
+  Lock,
+  Unlock
 } from 'lucide-react'
 
 const formatDateDMY = (dateStr) => {
@@ -502,7 +504,10 @@ export default function CajaDiaria({
         const egEf = (prev.movimientos || [])
           .filter((m) => m.tipo === 'egreso' && m.medioPago === 'efectivo')
           .reduce((acc, m) => acc + (Number(m.monto) || 0), 0)
-        prevSaldo = (Number(prev.saldoInicial) || 0) + ingEf - egEf
+        prevSaldo =
+          prev.cerrada && prev.saldoCierre !== undefined && prev.saldoCierre !== null
+            ? Number(prev.saldoCierre) || 0
+            : (Number(prev.saldoInicial) || 0) + ingEf - egEf
       }
     }
 
@@ -631,8 +636,97 @@ export default function CajaDiaria({
   // El registro se arma ANTES de llamar a setState (desde cajasDataRef), así siempre se programa el guardado.
   // Si el día todavía no existe, se parte de currentCaja para conservar el saldo inicial arrastrado del día anterior.
   const updateCurrentCaja = (field, value) => {
+    if (avisarSiCerrada()) return
     const existing = cajasDataRef.current[selectedDate] || currentCaja
     commitDay(selectedDate, { ...existing, [field]: value })
+  }
+
+  // ===== Cierre de caja del día =====
+  const cajaCerrada = !!currentCaja.cerrada
+
+  // Si el día está cerrado, avisa y devuelve true para cortar la acción
+  const avisarSiCerrada = () => {
+    if (!cajaCerrada) return false
+    showToast('🔒 La caja de este día está cerrada. Use "Reabrir caja" para modificarla.')
+    return true
+  }
+
+  // Próximo día hábil (lunes a viernes) a partir de una fecha YYYY-MM-DD
+  const proximoDiaHabil = (dateStr) => {
+    const [y, m, d] = dateStr.split('-').map(Number)
+    const dt = new Date(y, m - 1, d)
+    do {
+      dt.setDate(dt.getDate() + 1)
+    } while (dt.getDay() === 0 || dt.getDay() === 6)
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
+  }
+
+  const handleCerrarCaja = async () => {
+    if (cajaCerrada) return
+    // El efectivo que pasa al día siguiente es el contado en el arqueo; si no hubo arqueo, el saldo teórico
+    const saldoCierre = Number(
+      (totals.recuentoFisico !== null ? totals.recuentoFisico : totals.saldoTeoricoEfectivo).toFixed(2)
+    )
+    const siguiente = proximoDiaHabil(selectedDate)
+
+    const lineas = [
+      `¿Cerrar la caja del ${formatDateDMY(selectedDate)}?`,
+      '',
+      `Saldo teórico (sistema): ${fmtMoney(totals.saldoTeoricoEfectivo)}`,
+      `Recuento físico (arqueo): ${totals.recuentoFisico !== null ? fmtMoney(totals.recuentoFisico) : 'SIN ARQUEO'}`
+    ]
+    if (totals.diferenciaCaja !== null && Math.abs(totals.diferenciaCaja) >= 0.01) {
+      lineas.push(`${totals.diferenciaCaja > 0 ? 'Sobrante' : 'Faltante'}: ${fmtMoney(Math.abs(totals.diferenciaCaja))}`)
+    }
+    if (totals.recuentoFisico === null) {
+      lineas.push('', '⚠️ No se hizo el arqueo de efectivo. Se tomará el saldo teórico.')
+    }
+    lineas.push(
+      '',
+      `Saldo inicial del ${formatDateDMY(siguiente)}: ${fmtMoney(saldoCierre)}`,
+      '',
+      'El día quedará bloqueado (se puede reabrir si hace falta corregir algo).'
+    )
+    if (!window.confirm(lineas.join('\n'))) return
+
+    const existing = cajasDataRef.current[selectedDate] || currentCaja
+    const cerrado = {
+      ...existing,
+      cerrada: true,
+      cerradaEn: new Date().toISOString(),
+      cerradaPor: currentUser?.nombre || existing.responsable || 'Secretaría',
+      saldoCierre
+    }
+    commitDay(selectedDate, cerrado)
+    await flushSaveToSupabase(selectedDate, cerrado)
+
+    // Si el día siguiente ya existe y está abierto, actualizar su saldo inicial con el saldo de cierre.
+    // Si no existe, se arma solo a partir del saldo de cierre de este día.
+    const nextRec = cajasDataRef.current[siguiente]
+    if (nextRec && !nextRec.cerrada && Number(nextRec.saldoInicial) !== saldoCierre) {
+      const actualizado = { ...nextRec, saldoInicial: saldoCierre }
+      commitDay(siguiente, actualizado)
+      await flushSaveToSupabase(siguiente, actualizado)
+    }
+
+    setSelectedDate(siguiente)
+    showToast(`✅ Caja del ${formatDateDMY(selectedDate)} cerrada. Abierta la caja del ${formatDateDMY(siguiente)}.`)
+  }
+
+  const handleReabrirCaja = async () => {
+    if (!cajaCerrada) return
+    if (
+      !window.confirm(
+        `¿Reabrir la caja del ${formatDateDMY(selectedDate)}?\n\nSe podrá volver a modificar. Al terminar, ciérrela de nuevo para actualizar el saldo inicial del día siguiente.`
+      )
+    )
+      return
+    const existing = cajasDataRef.current[selectedDate] || currentCaja
+    // eslint-disable-next-line no-unused-vars
+    const { cerrada, cerradaEn, cerradaPor, saldoCierre, ...resto } = existing
+    commitDay(selectedDate, resto)
+    await flushSaveToSupabase(selectedDate, resto)
+    showToast(`🔓 Caja del ${formatDateDMY(selectedDate)} reabierta.`)
   }
 
   // Navegación de días
@@ -671,6 +765,7 @@ export default function CajaDiaria({
 
   // Abrir modal de nuevo movimiento
   const openNewModal = (tipo = 'ingreso', subcategoria = 'ordinario') => {
+    if (avisarSiCerrada()) return
     setEditingMovId(null)
     setModalTipo(tipo)
     setModalSubcategoria(subcategoria)
@@ -693,6 +788,7 @@ export default function CajaDiaria({
 
   // Abrir modal para editar
   const openEditModal = (mov) => {
+    if (avisarSiCerrada()) return
     setEditingMovId(mov.id)
     setModalTipo(mov.tipo)
     setModalSubcategoria(mov.subcategoria || 'ordinario')
@@ -806,6 +902,7 @@ export default function CajaDiaria({
 
   // Eliminar movimiento
   const handleDeleteMovimiento = (id) => {
+    if (avisarSiCerrada()) return
     if (!window.confirm('¿Deseas eliminar este movimiento de la caja diaria?')) return
     const updated = (currentCaja.movimientos || []).filter((m) => m.id !== id)
     updateCurrentCaja('movimientos', updated)
@@ -814,6 +911,7 @@ export default function CajaDiaria({
 
   // Abrir modal para depositar cheque de cartera
   const openDepositarModal = (cheque = null) => {
+    if (avisarSiCerrada()) return
     setSelectedChequeToDeposit(cheque)
     setDepositoBancoDestino('Cta. Bco. 10551/45')
     setIsDepositarModalOpen(true)
@@ -862,6 +960,7 @@ export default function CajaDiaria({
 
   // Importar movimientos del Libro Diario correspondientes al día seleccionado según Fecha Pago / Ref.
   const handleImportarDelLibro = () => {
+    if (avisarSiCerrada()) return
     if (!movimientosGlobales || movimientosGlobales.length === 0) {
       alert('No hay movimientos cargados en el Libro Diario para importar.')
       return
@@ -953,6 +1052,7 @@ export default function CajaDiaria({
 
   // Abrir modal de arqueo
   const openArqueoModal = () => {
+    if (avisarSiCerrada()) return
     setBilletesTemp(currentCaja.desgloseBilletes || {})
     setRecuentoDirectoInput(
       currentCaja.recuentoManual !== null && currentCaja.recuentoManual !== undefined
@@ -1285,11 +1385,13 @@ export default function CajaDiaria({
               value={currentCaja.saldoInicial ?? ''}
               onChange={(e) => updateCurrentCaja('saldoInicial', e.target.value === '' ? 0 : Number(e.target.value))}
               onBlur={() => flushSaveToSupabase(selectedDate)}
+              readOnly={cajaCerrada}
               placeholder="0.00"
               className="text-lg md:text-xl font-black text-white bg-slate-950/60 border border-slate-700/60 rounded-lg px-2 py-0.5 w-full focus:outline-none focus:border-amber-500 transition"
             />
             <button
               type="button"
+              disabled={cajaCerrada}
               onClick={() => {
                 flushSaveToSupabase(selectedDate)
                 showToast(`✅ Saldo Inicial (${fmtMoney(currentCaja.saldoInicial)}) guardado y sincronizado en la nube.`)
@@ -1396,16 +1498,60 @@ export default function CajaDiaria({
             </h2>
           </div>
 
-          <div className="flex items-center gap-2 print:hidden">
-            <button
-              onClick={openArqueoModal}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 transition cursor-pointer"
-            >
-              <Calculator className="w-3.5 h-3.5" />
-              <span>Desglose por Billetes</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            {!cajaCerrada ? (
+              <>
+                <button
+                  onClick={openArqueoModal}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 transition cursor-pointer"
+                >
+                  <Calculator className="w-3.5 h-3.5" />
+                  <span>Desglose por Billetes</span>
+                </button>
+                <button
+                  onClick={handleCerrarCaja}
+                  title="Cerrar la caja de este día y pasar el saldo al día siguiente"
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 transition cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Cerrar Caja del Día</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
+                  <Lock className="w-3.5 h-3.5" />
+                  Caja cerrada
+                </span>
+                <button
+                  onClick={handleReabrirCaja}
+                  title="Reabrir la caja para corregir movimientos"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition cursor-pointer"
+                >
+                  <Unlock className="w-3.5 h-3.5" />
+                  <span>Reabrir caja</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
+
+        {cajaCerrada ? (
+          <div className="mt-3 flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-200 print:border-gray-300 print:bg-white print:text-black">
+            <Lock className="w-3.5 h-3.5 mt-0.5 shrink-0 print:hidden" />
+            <span>
+              Caja cerrada
+              {currentCaja.cerradaEn ? ` el ${new Date(currentCaja.cerradaEn).toLocaleString('es-AR')}` : ''}
+              {currentCaja.cerradaPor ? ` por ${currentCaja.cerradaPor}` : ''}. Saldo de cierre en efectivo:{' '}
+              <strong>{fmtMoney(currentCaja.saldoCierre)}</strong> (pasa como saldo inicial del día siguiente).
+            </span>
+          </div>
+        ) : (
+          <p className="mt-3 text-[11px] text-slate-400 print:hidden">
+            Al terminar el día: hacé el arqueo (Desglose por Billetes) y presioná <strong className="text-emerald-300">Cerrar Caja del Día</strong>.
+            El efectivo contado pasa como saldo inicial del próximo día hábil.
+          </p>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4 text-center">
           <div className="bg-slate-950/60 p-3.5 rounded-xl border border-slate-800 print:border-gray-200 print:bg-gray-50">
@@ -1750,6 +1896,7 @@ export default function CajaDiaria({
             value={currentCaja.responsable || ''}
             onChange={(e) => updateCurrentCaja('responsable', e.target.value)}
             onBlur={() => flushSaveToSupabase(selectedDate)}
+            readOnly={cajaCerrada}
             placeholder="Nombre y apellido del responsable"
             className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500"
           />
