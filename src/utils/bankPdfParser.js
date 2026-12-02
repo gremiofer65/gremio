@@ -149,6 +149,9 @@ export function recalcularAnalisisBanco(analisisOriginal, transaccionesActualiza
       detNorm.includes('gastos')
     const isDeposito = (t.CATEGORIA === 'DEPOSITOS' || isTransfLink || isCrTr) && !isComision && !isInterdeposito
 
+    // Si el signo ya fue verificado contra el saldo del banco, no se fuerza por categoría
+    if (t.signoPorSaldo) return t
+
     // Asegurar que comisiones y gastos computen en debitos
     if (isComision && Number(t.CREDITOS || 0) > 0 && Number(t.DEBITOS || 0) === 0) {
       return {
@@ -325,6 +328,7 @@ export async function parsePdfExtractoBanco(file) {
   const transactions = []
   let lastSaldo = null
   let saldoAnterior = null
+  let saldoFinalInformado = null
 
   const dateRegex = /^\d{2}\/\d{2}\/\d{2,4}/
   const numberRegex = /[\d.]+,[0-9]{2}/g
@@ -332,11 +336,19 @@ export async function parsePdfExtractoBanco(file) {
   for (const rawLine of allLines) {
     const line = rawLine.replace(/^_+/, '').trim()
 
-    if (line.toUpperCase().includes('SALDO ANTERIOR')) {
+    // El PDF puede traer varios espacios entre palabras ("SALDO   ANTERIOR")
+    if (saldoAnterior === null && /SALDO\s+ANTERIOR/i.test(line)) {
       const match = line.match(/([\d.]+,[0-9]{2})/)
       if (match) {
         saldoAnterior = parseFloat(match[1].replace(/\./g, '').replace(',', '.'))
         lastSaldo = saldoAnterior
+      }
+    }
+
+    if (/SALDO\s+FINAL/i.test(line)) {
+      const match = line.match(/([\d.]+,[0-9]{2})/)
+      if (match) {
+        saldoFinalInformado = parseFloat(match[1].replace(/\./g, '').replace(',', '.'))
       }
     }
 
@@ -385,6 +397,24 @@ export async function parsePdfExtractoBanco(file) {
           }
         }
 
+        // El saldo del banco es la fuente de verdad: si la variación de saldo coincide con el
+        // importe, define si es débito o crédito (ej. contraasientos "256.000,00A" en una línea de débito).
+        let signoPorSaldo = false
+        if (lastSaldo !== null && (debitos > 0) !== (creditos > 0)) {
+          const monto = debitos || creditos
+          const delta = Math.round((saldo - lastSaldo) * 100) / 100
+          if (Math.abs(Math.abs(delta) - monto) < 0.01) {
+            signoPorSaldo = true
+            if (delta > 0) {
+              creditos = monto
+              debitos = 0
+            } else {
+              debitos = monto
+              creditos = 0
+            }
+          }
+        }
+
         if (detalle && (debitos > 0 || creditos > 0)) {
           let categoria = clasificarMovimientoBanco(detalle)
           const detNorm = normText(detalle)
@@ -409,7 +439,9 @@ export async function parsePdfExtractoBanco(file) {
             detNorm.includes('creditos')
           const isDeposito = (categoria === 'DEPOSITOS' || isTransfLink || isCrTr) && !isComision && !isInterdeposito
 
-          if (isComision && creditos > 0 && debitos === 0) {
+          if (signoPorSaldo) {
+            // Signo ya verificado contra el saldo: no forzar por categoría
+          } else if (isComision && creditos > 0 && debitos === 0) {
             debitos = creditos
             creditos = 0
             categoria = 'COMISIONES Y GASTOS'
@@ -432,6 +464,7 @@ export async function parsePdfExtractoBanco(file) {
             CREDITOS: creditos,
             SALDO: saldo,
             CATEGORIA: categoria,
+            signoPorSaldo,
             conciliado: false
           })
         }
@@ -462,7 +495,12 @@ export async function parsePdfExtractoBanco(file) {
     detectedMonthNumber,
     detectedYear,
     saldoAnterior,
-    saldoFinal: transactions.length > 0 ? transactions[transactions.length - 1].SALDO : lastSaldo,
+    saldoFinal:
+      saldoFinalInformado !== null
+        ? saldoFinalInformado
+        : transactions.length > 0
+          ? transactions[transactions.length - 1].SALDO
+          : lastSaldo,
     numPages
   }
 
