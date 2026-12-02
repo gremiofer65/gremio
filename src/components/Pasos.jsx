@@ -31,10 +31,14 @@ export function usePasos(total, opciones = {}) {
   const ultimo = Math.max(0, total - 1)
   const pasoActual = Math.min(paso, ultimo)
 
+  // Momento en que se llegó al último paso (para ignorar un envío accidental justo al llegar)
+  const llegadaUltimoRef = useRef(0)
+
   // Al cambiar de paso, volver arriba del modal
   useEffect(() => {
     if (contenedorRef.current) contenedorRef.current.scrollTop = 0
-  }, [pasoActual])
+    if (pasoActual === ultimo) llegadaUltimoRef.current = Date.now()
+  }, [pasoActual, ultimo])
 
   const mostrarError = (err) => {
     setPaso(err.paso)
@@ -75,6 +79,8 @@ export function usePasos(total, opciones = {}) {
       irA(pasoActual + 1)
       return
     }
+    // Recién se llegó al último paso: no guardar todavía, hay que poder ver y completar ese paso
+    if (Date.now() - llegadaUltimoRef.current < 700) return
     const err = buscarCampoInvalido(contenedorRef.current, 0, ultimo)
     if (err) {
       mostrarError(err)
@@ -149,6 +155,7 @@ export function BotonesPasos({ pasos, botonFinal = null, textoSiguiente = 'Sigui
     <>
       {!pasos.esPrimero && (
         <button
+          key="paso-anterior"
           type="button"
           onClick={pasos.anterior}
           className="flex items-center gap-1 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
@@ -157,17 +164,24 @@ export function BotonesPasos({ pasos, botonFinal = null, textoSiguiente = 'Sigui
           Anterior
         </button>
       )}
+      {/* Las keys distintas obligan a React a crear botones nuevos: si reutilizara el mismo botón
+          cambiándole type="button" por type="submit", el clic en "Siguiente" guardaría el formulario
+          al llegar al último paso (salteando, por ejemplo, el paso de Pago). */}
       {!pasos.esUltimo ? (
         <button
+          key="paso-siguiente"
           type="button"
-          onClick={pasos.siguiente}
+          onClick={(e) => {
+            e.preventDefault()
+            pasos.siguiente()
+          }}
           className="flex items-center gap-1 px-4 sm:px-5 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30 transition cursor-pointer"
         >
           {textoSiguiente}
           <ChevronRight className="w-3.5 h-3.5" />
         </button>
       ) : (
-        botonFinal
+        <React.Fragment key="paso-final">{botonFinal}</React.Fragment>
       )}
     </>
   )
