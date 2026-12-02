@@ -436,6 +436,7 @@ const defaultMaestros = {
     'Centro Cultural',
     'CFL',
     'Consultorios Externos',
+    'OTROS',
     'Policlinica AMOS',
     'Sede Social'
   ],
@@ -1534,6 +1535,12 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
   const [bankSearchFilter, setBankSearchFilter] = useState('')
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
   
+  // Sede / Ubicación por defecto en las cargas: "OTROS" (tal como esté escrita en Tablas Maestras)
+  const sedePorDefecto = useMemo(
+    () => (maestros.sedes || []).find((s) => String(s).trim().toLowerCase() === 'otros') || 'OTROS',
+    [maestros.sedes]
+  )
+
   // Helper to obtain a fresh, blank form state for any modal type
   const getCleanFormData = useCallback((type = 'EGRESO') => {
     const today = getTodayLocalDate()
@@ -1545,7 +1552,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
       empresaConcepto: '',
       detalle: '',
       detalleExtenso: '',
-      realizadoEn: 'Policlinica AMOS',
+      realizadoEn: sedePorDefecto,
       fechaPago: '',
       chequeOperacion: '',
       // Medio de Pago y Cheques
@@ -1608,7 +1615,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
       compensaciones: '',
       observaciones: ''
     }
-  }, [meses, selectedMes])
+  }, [meses, selectedMes, sedePorDefecto])
 
   // Form State (siempre limpio)
   const [formData, setFormData] = useState(() => getCleanFormData('EGRESO'))
@@ -2949,7 +2956,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
       empresaConcepto: mov.empresaConcepto || '',
       detalle: mov.detalle || '',
       detalleExtenso: mov.detalleExtenso || '',
-      realizadoEn: mov.realizadoEn || 'Policlinica AMOS',
+      realizadoEn: mov.realizadoEn || sedePorDefecto,
       fechaPago: mov.fechaPago ? String(mov.fechaPago).slice(0, 10) : '',
       chequeOperacion: mov.chequeOperacion || '',
       medioPagoTipo: parsedMedioPago,
@@ -3257,7 +3264,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
         empresaConcepto: formData.empresaConcepto || (modalType === 'INGRESO' ? 'Ingresos Varios' : ''),
         detalle: formData.detalle,
         detalleExtenso: formData.detalleExtenso,
-        realizadoEn: formData.realizadoEn || 'Policlinica AMOS',
+        realizadoEn: formData.realizadoEn || sedePorDefecto,
         fechaPago: formData.fechaPago || null,
         chequeOperacion: computedChequeRef || null,
         mesPeriodo: assignedPeriod,
@@ -3358,7 +3365,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
         empresaConcepto: formData.empresaConcepto || (modalType === 'INGRESO' ? 'Ingresos Varios' : ''),
         detalle: formData.detalle,
         detalleExtenso: formData.detalleExtenso,
-        realizadoEn: formData.realizadoEn || 'Policlinica AMOS',
+        realizadoEn: formData.realizadoEn || sedePorDefecto,
         fechaPago: formData.fechaPago || null,
         chequeOperacion: computedChequeRef || null,
         mesPeriodo: assignedPeriod,
@@ -6958,7 +6965,11 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                     onChange={(e) => handleInputChange('realizadoEn', e.target.value)}
                     className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500 cursor-pointer font-medium"
                   >
-                    {sortAlphabetical(maestros.sedes || []).map((s) => (
+                    {sortAlphabetical(
+                      (maestros.sedes || []).some((s) => String(s).trim().toLowerCase() === 'otros')
+                        ? maestros.sedes || []
+                        : [...(maestros.sedes || []), sedePorDefecto]
+                    ).map((s) => (
                       <option key={s} value={s}>
                         {s}
                       </option>
