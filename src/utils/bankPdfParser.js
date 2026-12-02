@@ -311,7 +311,7 @@ export async function parsePdfExtractoBanco(file) {
   if (matchCta) {
     account = matchCta[1]
   } else {
-    const matchGen = rawFullText.match(/cuenta\s*n[°o\.:]?\s*([0-9\/\-]+)/i)
+    const matchGen = rawFullText.match(/cuenta\s*n[°o.:]?\s*([0-9/\-]+)/i)
     if (matchGen) {
       account = matchGen[1].replace(/[^0-9]/g, '')
     }

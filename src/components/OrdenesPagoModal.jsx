@@ -3,16 +3,7 @@ import {
   FileText,
   Printer,
   CheckCircle2,
-  AlertCircle,
   X,
-  PlusCircle,
-  Trash2,
-  Building2,
-  DollarSign,
-  CreditCard,
-  Search,
-  Calendar,
-  Layers,
   Receipt
 } from 'lucide-react'
 

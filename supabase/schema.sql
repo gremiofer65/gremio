@@ -76,12 +76,7 @@ ALTER TABLE periodos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE maestros ENABLE ROW LEVEL SECURITY;
 ALTER TABLE movimientos ENABLE ROW LEVEL SECURITY;
 
--- Políticas de lectura y escritura públicas/autenticadas
-CREATE POLICY "Permitir lectura publica de periodos" ON periodos FOR SELECT USING (true);
-CREATE POLICY "Permitir insercion/actualizacion de periodos" ON periodos FOR ALL USING (true);
-
-CREATE POLICY "Permitir lectura publica de maestros" ON maestros FOR SELECT USING (true);
-CREATE POLICY "Permitir insercion/actualizacion de maestros" ON maestros FOR ALL USING (true);
-
-CREATE POLICY "Permitir lectura publica de movimientos" ON movimientos FOR SELECT USING (true);
-CREATE POLICY "Permitir insercion/actualizacion de movimientos" ON movimientos FOR ALL USING (true);
+-- Acceso solo para usuarios autenticados (Supabase Auth). Ver patch_rls_auth.sql
+CREATE POLICY "Solo usuarios autenticados - periodos" ON periodos FOR ALL TO authenticated USING (true) WITH CHECK (true);
+CREATE POLICY "Solo usuarios autenticados - maestros" ON maestros FOR ALL TO authenticated USING (true) WITH CHECK (true);
+CREATE POLICY "Solo usuarios autenticados - movimientos" ON movimientos FOR ALL TO authenticated USING (true) WITH CHECK (true);

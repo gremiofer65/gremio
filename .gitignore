@@ -22,3 +22,15 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Credenciales locales (no versionar)
+.env
+.env.*
+!.env.example
+
+# Planillas y exportaciones con datos reales (no versionar)
+*.xlsx
+*.csv
+
+# Archivos temporales de la CLI de Supabase
+supabase/.temp/

@@ -3,14 +3,8 @@ import {
   FileSpreadsheet,
   Printer,
   Search,
-  Filter,
   ArrowUpDown,
-  Download,
   Receipt,
-  Calendar,
-  DollarSign,
-  Building2,
-  CheckCircle2,
   X
 } from 'lucide-react'
 

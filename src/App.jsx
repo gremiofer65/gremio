@@ -1,10 +1,11 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react'
+import React, { useState, useMemo, useEffect, useCallback, lazy, Suspense } from 'react'
 import initialData from './initialData.json'
 import { supabase } from './lib/supabaseClient'
-import CajaDiaria from './components/CajaDiaria'
 import LibroIvaCompras from './components/LibroIvaCompras'
 import OrdenesPagoModal from './components/OrdenesPagoModal'
-import ModuloBancos from './components/ModuloBancos'
+// Módulos pesados (Excel, lector de PDF bancarios) se cargan recién cuando se abre su pestaña
+const CajaDiaria = lazy(() => import('./components/CajaDiaria'))
+const ModuloBancos = lazy(() => import('./components/ModuloBancos'))
 import {
   LayoutDashboard,
   BookOpen,
@@ -50,13 +51,11 @@ import {
   PanelLeftOpen,
   FileText,
   Landmark,
-  Smartphone,
   Zap,
   Sparkles,
   Bell,
   Clock,
   AlertTriangle,
-  Download,
   Ban,
   RotateCcw,
   ArrowUpDown,
@@ -137,6 +136,22 @@ export const formatDateDMY = (dateStr) => {
   return str
 }
 
+// Categoría interna de la tabla 'maestros' donde se guardan los períodos contables cerrados (compartidos entre PCs)
+const PERIODO_CERRADO_CATEGORIA = '__PERIODO_CERRADO__'
+
+// Los ids reales de la base son UUID; los provisorios ("mov-...", "chq-...") indican que el registro aún no se guardó
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// Muestra y registra un error devuelto por Supabase. Supabase NO lanza excepciones: devuelve { error },
+// por eso cada operación debe revisarlo explícitamente.
+const reportDbError = (accion, error) => {
+  if (!error) return false
+  const msg = error.message || String(error)
+  console.error(`Error al ${accion}:`, msg)
+  alert(`⚠️ No se pudo ${accion} en la base de datos.\n\nDetalle: ${msg}\n\nEl cambio puede no haber quedado guardado. Recargue la página para ver el estado real.`)
+  return true
+}
+
 // Helpers para compatibilidad fiscal y metadatos sin depender estrictamente de columnas DDL
 const TAX_TAG_REGEX = /\[TAX_METADATA:(.*?)\]/
 
@@ -151,6 +166,10 @@ const encodeTaxMetadata = (observaciones, taxObj) => {
     noGrav: Number(taxObj.ivaNoGravado || 0),
     perc: Number(taxObj.percepciones || 0)
   }
+  // Ingresos que no tienen columna propia en la tabla 'movimientos': se guardan aquí para no perder el desglose
+  if (Number(taxObj.ingresosCFL || 0)) cleanTax.cfl = Number(taxObj.ingresosCFL)
+  if (Number(taxObj.ingresosCENS || 0)) cleanTax.cens = Number(taxObj.ingresosCENS)
+  if (Number(taxObj.ingresosBilleteras || 0)) cleanTax.bill = Number(taxObj.ingresosBilleteras)
   const tag = `[TAX_METADATA:${JSON.stringify(cleanTax)}]`
   return baseObs ? `${baseObs} ${tag}` : tag
 }
@@ -177,6 +196,9 @@ const decodeTaxMetadata = (rawObservaciones, rawMov = {}) => {
         tax.ivaImporte = parsed.iva != null ? Number(parsed.iva) : tax.ivaImporte
         tax.ivaNoGravado = parsed.noGrav != null ? Number(parsed.noGrav) : tax.ivaNoGravado
         tax.percepciones = parsed.perc != null ? Number(parsed.perc) : tax.percepciones
+        if (parsed.cfl != null) tax.ingresosCFL = Number(parsed.cfl)
+        if (parsed.cens != null) tax.ingresosCENS = Number(parsed.cens)
+        if (parsed.bill != null) tax.ingresosBilleteras = Number(parsed.bill)
       }
     } catch (e) {
       console.error('Error parseando metadatos fiscales:', e)
@@ -212,7 +234,7 @@ export function parseDetalleHonorariosMedicos(rawText = '') {
   if (!text) return null
 
   // 1. Detectar si hay un precio global compartido al final (ej: "... a $ 8000 c/u")
-  const sharedPriceMatch = text.match(/(?:a|de|\$)\s*\$?\s*([\d\.,]+)\s*(?:c\/u|cada\s*un[oa]|por\s*unida?d?)?\s*$/i)
+  const sharedPriceMatch = text.match(/(?:a|de|\$)\s*\$?\s*([\d.,]+)\s*(?:c\/u|cada\s*un[oa]|por\s*unida?d?)?\s*$/i)
   let sharedPrice = null
   if (sharedPriceMatch) {
     const pStr = sharedPriceMatch[1].replace(/\./g, '').replace(',', '.')
@@ -271,7 +293,7 @@ export function parseDetalleHonorariosMedicos(rawText = '') {
     if (!segTrim) continue
 
     // Detectar precio unitario local dentro del segmento si existe: "a $ 8000", "($8000)", "$8000 c/u", ": $8000"
-    const segPriceMatch = segTrim.match(/(?:a|de|\$|\(|\:)\s*\$?\s*([\d\.,]+)\s*(?:c\/u|cada\s*un[oa]|por\s*unida?d?)?\)?/i)
+    const segPriceMatch = segTrim.match(/(?:a|de|\$|\(|:)\s*\$?\s*([\d.,]+)\s*(?:c\/u|cada\s*un[oa]|por\s*unida?d?)?\)?/i)
     let segPrice = null
     if (segPriceMatch) {
       const pStr = segPriceMatch[1].replace(/\./g, '').replace(',', '.')
@@ -282,7 +304,7 @@ export function parseDetalleHonorariosMedicos(rawText = '') {
     }
 
     // Quitar la porción de precio del segmento
-    const segWithoutPrice = segTrim.replace(/(?:a|de|\$|\(|\:)\s*\$?\s*[\d\.,]+(?:\s*c\/u|\s*cada\s*un[oa]|\s*por\s*unida?d?)?\)?/gi, ' ')
+    const segWithoutPrice = segTrim.replace(/(?:a|de|\$|\(|:)\s*\$?\s*[\d.,]+(?:\s*c\/u|\s*cada\s*un[oa]|\s*por\s*unida?d?)?\)?/gi, ' ')
 
     const m = segWithoutPrice.match(/(\d+)\s*(?:de\s+)?([a-záéíóúñ]+)/i)
     if (m) {
@@ -310,7 +332,7 @@ export function parseDetalleHonorariosMedicos(rawText = '') {
 
   // Fallback global si segmentación no dio items
   if (items.length === 0) {
-    const textWithoutPrices = text.replace(/(?:a|de|\$)\s*\$?\s*[\d\.,]+(?:\s*c\/u|\s*cada\s*un[oa]|\s*por\s*unida?d?)?/gi, ' ')
+    const textWithoutPrices = text.replace(/(?:a|de|\$)\s*\$?\s*[\d.,]+(?:\s*c\/u|\s*cada\s*un[oa]|\s*por\s*unida?d?)?/gi, ' ')
     const regex = /(\d+)\s*(?:de\s+)?([a-záéíóúñ]+)/gi
     let m
     while ((m = regex.exec(textWithoutPrices)) !== null) {
@@ -686,7 +708,7 @@ export default function App() {
 
   const isCurrentPeriodoCerrado = !!periodosCerrados[selectedMes]
 
-  const handleToggleCerrarPeriodo = (periodo = selectedMes) => {
+  const handleToggleCerrarPeriodo = async (periodo = selectedMes) => {
     const isCurrentlyClosed = !!periodosCerrados[periodo]
     const action = isCurrentlyClosed ? 'REABRIR' : 'CERRAR Y BLOQUEAR'
     
@@ -702,11 +724,29 @@ export default function App() {
       return
     }
 
+    const nuevoEstado = !isCurrentlyClosed
     setPeriodosCerrados((prev) => ({
       ...prev,
-      [periodo]: !isCurrentlyClosed
+      [periodo]: nuevoEstado
     }))
+
+    // Persistir en Supabase para que el cierre valga en todas las PCs
+    const query = nuevoEstado
+      ? supabase.from('maestros').upsert(
+          [{ categoria: PERIODO_CERRADO_CATEGORIA, nombre: periodo, activo: true }],
+          { onConflict: 'categoria,nombre' }
+        )
+      : supabase.from('maestros').delete().match({ categoria: PERIODO_CERRADO_CATEGORIA, nombre: periodo })
+    const { error } = await query
+    if (error) {
+      reportDbError(`${nuevoEstado ? 'cerrar' : 'reabrir'} el período "${periodo}"`, error)
+      // Revertir el cambio local para no mostrar un estado que no quedó guardado
+      setPeriodosCerrados((prev) => ({ ...prev, [periodo]: isCurrentlyClosed }))
+    }
   }
+
+  // Devuelve el primer período cerrado entre los indicados (o null si todos están abiertos)
+  const getPeriodoCerrado = (...periodos) => periodos.filter(Boolean).find((p) => !!periodosCerrados[p]) || null
 
   // Modal y Emisión de Órdenes de Pago (OP)
   const [isOpModalOpen, setIsOpModalOpen] = useState(false)
@@ -731,24 +771,31 @@ export default function App() {
       })
     )
 
-    // Guardar en Supabase
+    // Guardar en Supabase (una sola operación para todos los comprobantes de la OP)
     try {
-      for (const id of idsToUpdate) {
-        await supabase
-          .from('movimientos')
-          .update({
-            fecha_pago: opData.fecha,
-            cheque_operacion: refPago
-          })
-          .eq('id', id)
+      // Los comprobantes con id provisorio (todavía sin guardar en la base) harían fallar toda la consulta
+      const idsValidos = idsToUpdate.filter((id) => UUID_REGEX.test(String(id)))
+      if (idsValidos.length < idsToUpdate.length) {
+        alert('⚠️ Algunos comprobantes de esta OP todavía no estaban guardados en la base de datos y no se marcaron como pagados allí. Recargue la página y verifíquelos.')
       }
+      if (idsValidos.length === 0) return
+      const { error } = await supabase
+        .from('movimientos')
+        .update({
+          fecha_pago: opData.fecha,
+          cheque_operacion: refPago
+        })
+        .in('id', idsValidos)
+      reportDbError(`registrar el pago de la OP ${opData.numero}`, error)
     } catch (err) {
-      console.error('Error actualizando comprobantes pagados en Supabase:', err)
+      reportDbError(`registrar el pago de la OP ${opData.numero}`, err)
     }
   }
 
   // Data state
-  const [movimientos, setMovimientos] = useState(initialData.movimientos || initialData.movimientosEnero || [])
+  // Arranca vacío: los movimientos reales vienen de Supabase. Antes se mostraban los del JSON de importación inicial
+  // (datos viejos, con ids que no existen en la base) hasta que terminaba la carga, o para siempre si la carga fallaba.
+  const [movimientos, setMovimientos] = useState([])
   const [maestros, setMaestros] = useState(() => {
     const base = { ...defaultMaestros, ...(initialData.maestros || {}) }
     const sorted = {}
@@ -820,11 +867,16 @@ export default function App() {
         const grouped = {}
         const cuitMap = {}
         const dynamicLabels = {}
+        const cerradosDb = {}
         dbMaestros.forEach((item) => {
           if (!item.nombre) return
           if (item.categoria === '__CUIT_RECORD__' && item.nombre.includes(':::')) {
             const [ent, c] = item.nombre.split(':::')
             if (ent && c) cuitMap[ent] = c
+            return
+          }
+          if (item.categoria === PERIODO_CERRADO_CATEGORIA) {
+            cerradosDb[item.nombre] = true
             return
           }
           if (item.categoria.startsWith('__CAJA_')) {
@@ -855,18 +907,57 @@ export default function App() {
         if (Object.keys(dynamicLabels).length > 0) {
           setCustomCatalogLabels((prev) => ({ ...prev, ...dynamicLabels }))
         }
+        // El estado de cierre de períodos se toma de la base (compartido entre todas las PCs).
+        // Migración única: si la base todavía no tiene cierres pero esta PC sí los tenía guardados localmente, se suben.
+        if (Object.keys(cerradosDb).length === 0) {
+          let localCerrados = {}
+          try {
+            localCerrados = JSON.parse(localStorage.getItem('periodos_cerrados_v1') || '{}') || {}
+          } catch {
+            localCerrados = {}
+          }
+          const aSubir = Object.keys(localCerrados).filter((p) => localCerrados[p])
+          if (aSubir.length > 0) {
+            const { error: errCierre } = await supabase
+              .from('maestros')
+              .insert(aSubir.map((p) => ({ categoria: PERIODO_CERRADO_CATEGORIA, nombre: p, activo: true })))
+            if (errCierre) {
+              console.error('Error migrando períodos cerrados a Supabase:', errCierre.message)
+            }
+            // Aun si la subida falla, se mantienen cerrados en esta PC para no desbloquearlos por error
+            aSubir.forEach((p) => {
+              cerradosDb[p] = true
+            })
+          }
+        }
+        setPeriodosCerrados(cerradosDb)
       }
 
-      // 3. Cargar Movimientos (con paginación amplia para superar el límite de 1000 de Supabase)
-      const { data: dbMovimientos, error: errMovs } = await supabase
-        .from('movimientos')
-        .select('*')
-        .range(0, 49999)
-        .order('fecha', { ascending: false })
+      // 3. Cargar Movimientos paginando de a 1000 filas.
+      // Supabase (PostgREST) corta cada respuesta en 1000 filas como máximo aunque se pida un rango mayor,
+      // por eso se piden páginas sucesivas hasta que una venga incompleta.
+      const PAGE_SIZE = 1000
+      let dbMovimientos = []
+      let errMovs = null
+      for (let from = 0; ; from += PAGE_SIZE) {
+        const { data: page, error } = await supabase
+          .from('movimientos')
+          .select('*')
+          .order('fecha', { ascending: false })
+          .order('id', { ascending: true }) // orden estable para que la paginación no repita ni saltee filas
+          .range(from, from + PAGE_SIZE - 1)
+        if (error) {
+          errMovs = error
+          break
+        }
+        dbMovimientos = dbMovimientos.concat(page || [])
+        if (!page || page.length < PAGE_SIZE) break
+      }
 
       if (errMovs) {
+        alert('⚠️ No se pudieron cargar todos los movimientos desde la base de datos: ' + errMovs.message)
         console.error('Error cargando movimientos de Supabase:', errMovs.message)
-      } else if (dbMovimientos && dbMovimientos.length > 0) {
+      } else if (dbMovimientos) {
         const mapped = dbMovimientos.map((m) => {
           const taxInfo = decodeTaxMetadata(m.observaciones, m)
           return {
@@ -892,9 +983,9 @@ export default function App() {
             pagosMed: Number(m.pagos_med || 0),
             retencionesMed: Number(m.retenciones_med || 0),
             netoPagadoMed: Number(m.neto_pagado_med || 0),
-            ingresosCFL: Number(m.ingresos_cfl || 0),
-            ingresosCENS: Number(m.ingresos_cens || 0),
-            ingresosBilleteras: Number(m.ingresos_billeteras || 0),
+            ingresosCFL: Number(m.ingresos_cfl ?? taxInfo.ingresosCFL ?? 0),
+            ingresosCENS: Number(m.ingresos_cens ?? taxInfo.ingresosCENS ?? 0),
+            ingresosBilleteras: Number(m.ingresos_billeteras ?? taxInfo.ingresosBilleteras ?? 0),
             alquilerCpoSalon: Number(m.alquiler_cpo_salon || 0),
             ventaCantina: Number(m.venta_cantina || 0),
             usoNatatorio: Number(m.uso_natatorio || 0),
@@ -916,9 +1007,11 @@ export default function App() {
     }
   }, [])
 
+  // Solo se consulta la base cuando hay una sesión iniciada (las políticas RLS exigen usuario autenticado)
   useEffect(() => {
+    if (!isAuthenticated) return
     loadDataFromSupabase()
-  }, [loadDataFromSupabase])
+  }, [isAuthenticated, loadDataFromSupabase])
 
   // Period / Year Filter State & Modal
   const [selectedYear, setSelectedYear] = useState('2026')
@@ -973,25 +1066,21 @@ export default function App() {
 
     // Persistir en Supabase
     try {
-      const { data: existing } = await supabase.from('periodos').select('id').eq('nombre', formattedPeriod)
-      if (existing && existing.length > 0) {
-        await supabase.from('periodos').update({
-          anio: newPeriodYear,
-          mes: newPeriodMonth.toUpperCase(),
-          activo: true
-        }).eq('nombre', formattedPeriod)
-      } else {
-        await supabase.from('periodos').insert([
+      // upsert: crea el período o lo actualiza si ya existía (nombre es UNIQUE)
+      const { error } = await supabase.from('periodos').upsert(
+        [
           {
             nombre: formattedPeriod,
             anio: newPeriodYear,
             mes: newPeriodMonth.toUpperCase(),
             activo: true
           }
-        ])
-      }
+        ],
+        { onConflict: 'nombre' }
+      )
+      reportDbError(`guardar el período "${formattedPeriod}"`, error)
     } catch (err) {
-      console.error('Error guardando período en Supabase:', err)
+      reportDbError(`guardar el período "${formattedPeriod}"`, err)
     }
   }
 
@@ -1143,21 +1232,45 @@ export default function App() {
     setNewItemName('')
     setNewItemCuit('')
 
-    // Persistir en Supabase
+    // Persistir en Supabase (upsert: inserta o, si ya existe, lo deja como está; sin borrar antes)
     try {
-      await supabase.from('maestros').delete().match({ categoria: catalogKey, nombre: trimmed })
-      await supabase.from('maestros').insert([
-        { categoria: catalogKey, nombre: trimmed, activo: true }
-      ])
+      const { error } = await supabase
+        .from('maestros')
+        .upsert([{ categoria: catalogKey, nombre: trimmed, activo: true }], { onConflict: 'categoria,nombre' })
+      if (reportDbError(`guardar "${trimmed}" en el catálogo`, error)) return
       if (trimmedCuit) {
-        await supabase.from('maestros').delete().match({ categoria: '__CUIT_RECORD__', nombre: `${trimmed}:::${trimmedCuit}` })
-        await supabase.from('maestros').insert([
-          { categoria: '__CUIT_RECORD__', nombre: `${trimmed}:::${trimmedCuit}`, activo: true }
-        ])
+        await saveCuitRecord(trimmed, trimmedCuit)
       }
     } catch (err) {
-      console.error('Error guardando en maestros en Supabase:', err)
+      reportDbError(`guardar "${trimmed}" en el catálogo`, err)
     }
+  }
+
+  // Reemplaza el CUIT guardado de una entidad: primero inserta el nuevo y después borra los anteriores,
+  // así si algo falla a mitad de camino nunca queda la entidad sin CUIT.
+  const saveCuitRecord = async (entidad, cuit, entidadAnterior = null) => {
+    const nuevoNombre = cuit ? `${entidad}:::${cuit}` : null
+    if (nuevoNombre) {
+      const { error } = await supabase
+        .from('maestros')
+        .upsert([{ categoria: '__CUIT_RECORD__', nombre: nuevoNombre, activo: true }], { onConflict: 'categoria,nombre' })
+      if (reportDbError(`guardar el CUIT de "${entidad}"`, error)) return false
+    }
+    const nombres = [entidad, entidadAnterior].filter(Boolean)
+    // Buscar registros de CUIT previos de estas entidades (comparación exacta del prefijo, sin comodines LIKE)
+    const { data: previos, error: errPrev } = await supabase
+      .from('maestros')
+      .select('id, nombre')
+      .eq('categoria', '__CUIT_RECORD__')
+    if (reportDbError(`leer los CUIT de "${entidad}"`, errPrev)) return false
+    const idsABorrar = (previos || [])
+      .filter((r) => r.nombre !== nuevoNombre && nombres.some((n) => r.nombre.startsWith(`${n}:::`)))
+      .map((r) => r.id)
+    if (idsABorrar.length > 0) {
+      const { error: errDel } = await supabase.from('maestros').delete().in('id', idsABorrar)
+      if (reportDbError(`actualizar el CUIT de "${entidad}"`, errDel)) return false
+    }
+    return true
   }
 
   const handleCreateCategory = async (e) => {
@@ -1186,16 +1299,19 @@ export default function App() {
 
     // Persistir categoría permanentemente en Supabase
     try {
-      await supabase.from('maestros').delete().match({ categoria: key, nombre: `__CAT_LABEL__:${trimmed}` })
-      await supabase.from('maestros').insert([
-        {
-          categoria: key,
-          nombre: `__CAT_LABEL__:${trimmed}`,
-          activo: true
-        }
-      ])
+      const { error } = await supabase.from('maestros').upsert(
+        [
+          {
+            categoria: key,
+            nombre: `__CAT_LABEL__:${trimmed}`,
+            activo: true
+          }
+        ],
+        { onConflict: 'categoria,nombre' }
+      )
+      reportDbError(`crear el catálogo "${trimmed}"`, error)
     } catch (err) {
-      console.error('Error guardando categoría en Supabase:', err)
+      reportDbError(`crear el catálogo "${trimmed}"`, err)
     }
   }
 
@@ -1223,9 +1339,10 @@ export default function App() {
     setActiveCatalogTab('proveedores')
 
     try {
-      await supabase.from('maestros').delete().eq('categoria', catalogKey)
+      const { error } = await supabase.from('maestros').delete().eq('categoria', catalogKey)
+      reportDbError(`eliminar el catálogo "${label}"`, error)
     } catch (err) {
-      console.error('Error eliminando categoría en Supabase:', err)
+      reportDbError(`eliminar el catálogo "${label}"`, err)
     }
   }
 
@@ -1245,6 +1362,21 @@ export default function App() {
     const trimmed = newVal.trim()
     const trimmedCuit = (newCuit || '').trim()
     if (!trimmed) return
+
+    // Si el mismo nombre existe en otro catálogo (ej. un proveedor y un médico homónimos),
+    // renombrar los movimientos cambiaría también los del otro. Se pregunta antes.
+    const nameChanged = oldVal !== trimmed
+    const otrosCatalogos = Object.keys(maestros).filter(
+      (k) => k !== catalogKey && Array.isArray(maestros[k]) && maestros[k].includes(oldVal)
+    )
+    let renombrarMovimientos = nameChanged
+    if (nameChanged && otrosCatalogos.length > 0) {
+      renombrarMovimientos = window.confirm(
+        `"${oldVal}" también existe en: ${otrosCatalogos.map((k) => catalogLabels[k] || k).join(', ')}.\n\n` +
+          `¿Renombrar también los movimientos que usan ese nombre?\n\n` +
+          `Aceptar = renombrar en catálogo y movimientos\nCancelar = renombrar solo en este catálogo`
+      )
+    }
 
     setMaestros((prev) => {
       const list = prev[catalogKey] || []
@@ -1269,17 +1401,18 @@ export default function App() {
     })
 
     // Propagate name change to active movimientos
-    setMovimientos((prev) =>
-      prev.map((m) => {
-        if (m.empresaConcepto === oldVal) {
-          return { ...m, empresaConcepto: trimmed }
-        }
-        if (m.realizadoEn === oldVal) {
-          return { ...m, realizadoEn: trimmed }
-        }
-        return m
-      })
-    )
+    if (renombrarMovimientos) {
+      setMovimientos((prev) =>
+        prev.map((m) => {
+          if (m.empresaConcepto !== oldVal && m.realizadoEn !== oldVal) return m
+          return {
+            ...m,
+            empresaConcepto: m.empresaConcepto === oldVal ? trimmed : m.empresaConcepto,
+            realizadoEn: m.realizadoEn === oldVal ? trimmed : m.realizadoEn
+          }
+        })
+      )
+    }
 
     if (selectedEntity === oldVal) {
       setSelectedEntity(trimmed)
@@ -1289,22 +1422,33 @@ export default function App() {
 
     // Persistir en Supabase
     try {
-      await supabase.from('maestros').delete().match({ categoria: catalogKey, nombre: oldVal })
-      await supabase.from('maestros').insert({
-        categoria: catalogKey,
-        nombre: trimmed,
-        activo: true
-      })
-      if (trimmedCuit) {
-        await supabase.from('maestros').delete().like('nombre', `${oldVal}:::%`)
-        await supabase.from('maestros').delete().like('nombre', `${trimmed}:::%`)
-        await supabase.from('maestros').insert([
-          { categoria: '__CUIT_RECORD__', nombre: `${trimmed}:::${trimmedCuit}`, activo: true }
-        ])
+      if (nameChanged) {
+        // Se actualiza el registro existente en lugar de borrar + insertar (si falla, no se pierde el original)
+        const { error } = await supabase
+          .from('maestros')
+          .update({ nombre: trimmed })
+          .match({ categoria: catalogKey, nombre: oldVal })
+        if (reportDbError(`renombrar "${oldVal}" en el catálogo`, error)) return
       }
-      await supabase.from('movimientos').update({ empresa_concepto: trimmed }).match({ empresa_concepto: oldVal })
+      // Antes, el CUIT solo se actualizaba si había uno nuevo; si se borraba, quedaba el viejo en la base
+      if (trimmedCuit || maestrosCuit[oldVal] || maestrosCuit[trimmed]) {
+        await saveCuitRecord(trimmed, trimmedCuit, nameChanged ? oldVal : null)
+      }
+      if (renombrarMovimientos) {
+        // Mismo criterio que en pantalla: se renombran el concepto/empresa y la sede ("realizado en")
+        const { error: errEmp } = await supabase
+          .from('movimientos')
+          .update({ empresa_concepto: trimmed })
+          .eq('empresa_concepto', oldVal)
+        reportDbError(`renombrar "${oldVal}" en los movimientos`, errEmp)
+        const { error: errSede } = await supabase
+          .from('movimientos')
+          .update({ realizado_en: trimmed })
+          .eq('realizado_en', oldVal)
+        reportDbError(`renombrar la sede "${oldVal}" en los movimientos`, errSede)
+      }
     } catch (err) {
-      console.error('Error actualizando maestro en Supabase:', err)
+      reportDbError(`actualizar "${oldVal}"`, err)
     }
   }
 
@@ -1327,10 +1471,11 @@ export default function App() {
 
     // Persistir eliminación en Supabase
     try {
-      await supabase.from('maestros').delete().match({ categoria: catalogKey, nombre: itemToDelete })
-      await supabase.from('maestros').delete().like('nombre', `${itemToDelete}:::%`)
+      const { error } = await supabase.from('maestros').delete().match({ categoria: catalogKey, nombre: itemToDelete })
+      if (reportDbError(`eliminar "${itemToDelete}" del catálogo`, error)) return
+      await saveCuitRecord(itemToDelete, '')
     } catch (err) {
-      console.error('Error eliminando maestro de Supabase:', err)
+      reportDbError(`eliminar "${itemToDelete}" del catálogo`, err)
     }
   }
 
@@ -1351,14 +1496,9 @@ export default function App() {
     })
 
     try {
-      await supabase.from('maestros').delete().like('nombre', `${trimmedEntity}:::%`)
-      if (trimmedCuit) {
-        await supabase.from('maestros').insert([
-          { categoria: '__CUIT_RECORD__', nombre: `${trimmedEntity}:::${trimmedCuit}`, activo: true }
-        ])
-      }
+      await saveCuitRecord(trimmedEntity, trimmedCuit)
     } catch (err) {
-      console.error('Error guardando CUIT en Supabase:', err)
+      reportDbError(`guardar el CUIT de "${trimmedEntity}"`, err)
     }
   }
 
@@ -2894,6 +3034,14 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
   // Handle Delete Movement
   const handleDeleteMovement = async () => {
     if (!editingId) return
+    {
+      const movADelete = movimientos.find((m) => m.id === editingId)
+      const periodoBloqueado = getPeriodoCerrado(movADelete?.mesPeriodo)
+      if (periodoBloqueado) {
+        alert(`⚠️ El período ${periodoBloqueado} está CERRADO. No se pueden eliminar comprobantes de un período cerrado.`)
+        return
+      }
+    }
     const confirmDelete = window.confirm(
       '¿Estás seguro de que deseas ELIMINAR este movimiento permanentemente? Esta acción eliminará el registro de la cuenta corriente y del libro diario.'
     )
@@ -2917,6 +3065,14 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
   // Handle Anular Movement (Void invoice / reset amounts to 0 with audit trail)
   const handleAnularMovement = async () => {
     if (!editingId) return
+    {
+      const movAAnular = movimientos.find((m) => m.id === editingId)
+      const periodoBloqueado = getPeriodoCerrado(movAAnular?.mesPeriodo)
+      if (periodoBloqueado) {
+        alert(`⚠️ El período ${periodoBloqueado} está CERRADO. No se pueden anular comprobantes de un período cerrado.`)
+        return
+      }
+    }
     const confirmAnular = window.confirm(
       '¿Deseas ANULAR este comprobante? Los importes se pondrán en $0 y se marcará como [ANULADO] en el concepto para mantener constancia contable sin alterar el saldo.'
     )
@@ -3077,9 +3233,18 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
       computedChequeRef = formData.chequeOperacion ? `Débito - ${formData.chequeOperacion}` : 'Débito / Tarjeta'
     }
 
-    if (isCurrentPeriodoCerrado) {
-      alert(`⚠️ El período actual (${selectedMes}) se encuentra CERRADO Y BLOQUEADO.\nNo es posible registrar ni modificar comprobantes en períodos contables cerrados. Desbloquee el período desde el candado en la barra superior si requiere hacer ajustes administrativos.`)
-      return
+    // Verificar el período REAL del comprobante (no solo el que se está viendo en pantalla).
+    // En edición se controla tanto el período original como el nuevo, para no sacar ni meter comprobantes en un mes cerrado.
+    {
+      const movOriginal = editingId ? movimientos.find((m) => m.id === editingId) : null
+      const periodoDestino = editingId
+        ? formData.mesPeriodo || movOriginal?.mesPeriodo || selectedMes
+        : formData.mesPeriodo || getPeriodFromDate(formData.fecha, meses) || selectedMes
+      const periodoBloqueado = getPeriodoCerrado(selectedMes, periodoDestino, movOriginal?.mesPeriodo)
+      if (periodoBloqueado) {
+        alert(`⚠️ El período ${periodoBloqueado} se encuentra CERRADO Y BLOQUEADO.\nNo es posible registrar ni modificar comprobantes en períodos contables cerrados. Desbloquee el período desde el candado en la barra superior si requiere hacer ajustes administrativos.`)
+        return
+      }
     }
 
     if (editingId) {
@@ -3092,7 +3257,10 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
         alicuotaIva: formData.alicuotaIva,
         ivaImporte: formData.ivaImporte,
         ivaNoGravado: formData.ivaNoGravado,
-        percepciones: formData.percepciones
+        percepciones: formData.percepciones,
+        ingresosCFL: formData.ingresosCFL,
+        ingresosCENS: formData.ingresosCENS,
+        ingresosBilleteras: formData.ingresosBilleteras
       })
 
       const updatedMov = {
@@ -3190,7 +3358,10 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
         alicuotaIva: formData.alicuotaIva,
         ivaImporte: formData.ivaImporte,
         ivaNoGravado: formData.ivaNoGravado,
-        percepciones: formData.percepciones
+        percepciones: formData.percepciones,
+        ingresosCFL: formData.ingresosCFL,
+        ingresosCENS: formData.ingresosCENS,
+        ingresosBilleteras: formData.ingresosBilleteras
       })
 
       const newMov = {
@@ -3436,16 +3607,18 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
         }]).select()
 
         if (errChq) {
-          console.error('Error guardando cheque en Supabase:', errChq.message)
+          reportDbError('guardar el cheque en cartera', errChq)
         } else if (insertedChq && insertedChq[0]?.id) {
-          newMov.id = insertedChq[0].id
-          setMovimientos((prev) =>
-            prev.map((m) => (m.id === newMov.id ? { ...m, id: insertedChq[0].id } : m))
-          )
+          // IMPORTANTE: guardar el id provisorio ANTES de reemplazarlo; si no, el map compara contra el id nuevo
+          // y el cheque queda en pantalla con el id provisorio (después no se puede depositar en la base).
+          const tempId = newMov.id
+          const realId = insertedChq[0].id
+          newMov.id = realId
+          setMovimientos((prev) => prev.map((m) => (m.id === tempId ? { ...m, id: realId } : m)))
         }
       }
     } catch (err) {
-      console.error('Error guardando cheque en Supabase:', err)
+      reportDbError('guardar el cheque en cartera', err)
     }
 
     return newMov
@@ -3453,30 +3626,41 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
 
   // Helper para bajar / depositar un cheque de cartera desde Caja Diaria
   const handleDepositarChequeDesdeCaja = async (chequeId, fechaDeposito, bancoDestino = 'Cta. Bco.') => {
+    const cheque = movimientos.find((m) => m.id === chequeId)
+    const nuevoDetalle = `${cheque?.detalle || ''} [Depositado el ${fechaDeposito} en ${bancoDestino}]`.trim()
+
     setMovimientos((prev) =>
       prev.map((m) => {
         if (m.id === chequeId) {
           return {
             ...m,
             fechaPago: fechaDeposito,
-            detalle: `${m.detalle || ''} [Depositado el ${fechaDeposito} en ${bancoDestino}]`.trim()
+            detalle: nuevoDetalle
           }
         }
         return m
       })
     )
 
+    // Un id que no es UUID significa que el cheque todavía no se guardó en la base
+    if (!UUID_REGEX.test(String(chequeId))) {
+      alert('⚠️ Este cheque todavía no está guardado en la base de datos (id provisorio). Recargue la página y vuelva a intentarlo.')
+      return
+    }
+
     try {
       if (supabase) {
-        await supabase
+        const { error } = await supabase
           .from('movimientos')
           .update({
-            fecha_pago: fechaDeposito
+            fecha_pago: fechaDeposito,
+            detalle: nuevoDetalle // antes la nota de depósito solo quedaba en pantalla
           })
           .eq('id', chequeId)
+        reportDbError('registrar el depósito del cheque', error)
       }
     } catch (err) {
-      console.error('Error actualizando depósito de cheque en Supabase:', err)
+      reportDbError('registrar el depósito del cheque', err)
     }
   }
 
@@ -6069,6 +6253,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
 
           {/* TAB CAJA DIARIA */}
           {activeTab === 'cajadiaria' && (
+            <Suspense fallback={<div className="p-8 text-center text-slate-400">Cargando módulo...</div>}>
             <CajaDiaria
               currentUser={currentUser}
               movimientosGlobales={movimientos}
@@ -6080,6 +6265,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
               supabase={supabase}
               fmtMoney={fmtMoney}
             />
+            </Suspense>
           )}
 
           {/* TAB 7: LIBRO IVA COMPRAS DIGITAL */}
@@ -6095,6 +6281,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
 
           {/* TAB 8: CUENTAS BANCARIAS & CONCILIACIÓN */}
           {activeTab === 'bancos' && (
+            <Suspense fallback={<div className="p-8 text-center text-slate-400">Cargando módulo...</div>}>
             <ModuloBancos
               movimientos={movimientos}
               setMovimientos={setMovimientos}
@@ -6106,6 +6293,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
               fmtMoney={fmtMoney}
               isCurrentPeriodoCerrado={isCurrentPeriodoCerrado}
             />
+            </Suspense>
           )}
         </div>
       </main>

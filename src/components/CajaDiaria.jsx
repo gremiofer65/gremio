@@ -1,38 +1,28 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import * as XLSX from 'xlsx'
 import {
-  Calendar,
   PlusCircle,
   TrendingUp,
   TrendingDown,
   DollarSign,
   Printer,
-  Download,
   Trash2,
   Edit2,
   CheckCircle2,
   AlertTriangle,
-  RotateCcw,
   Receipt,
   Wallet,
   Landmark,
-  Building2,
   FileSpreadsheet,
   Check,
   X,
   Calculator,
-  UserCheck,
   ChevronLeft,
   ChevronRight,
   Sparkles,
-  Info,
-  ArrowRightLeft,
-  Layers,
   FileText,
   ArrowDownCircle,
-  CreditCard,
   Cloud,
-  CloudCheck,
   RefreshCw
 } from 'lucide-react'
 
@@ -114,6 +104,52 @@ const DENOMINACIONES_BILLETES = [
   { label: 'Monedas / Otros', value: 1 }
 ]
 
+// Las versiones anteriores arrancaban con una jornada de demostración (18/09/2025, ids "demo-1"... "demo-7").
+// Se elimina si sigue intacta en el navegador para que no se suba a la base ni arrastre su saldo.
+const DEMO_DATE = '2025-09-18'
+function removeDemoRecord(records) {
+  if (!records || typeof records !== 'object') return {}
+  const demo = records[DEMO_DATE]
+  const movs = demo?.movimientos || []
+  const esDemo = demo && movs.length > 0 && movs.every((m) => String(m.id || '').startsWith('demo-'))
+  if (!esDemo) return records
+  const copy = { ...records }
+  delete copy[DEMO_DATE]
+  return copy
+}
+
+// Id de guardado ordenable cronológicamente (timestamp en base 36 de largo fijo + sufijo aleatorio)
+function newSaveId() {
+  return Date.now().toString(36).padStart(9, '0') + Math.random().toString(36).slice(2, 6).padEnd(4, '0')
+}
+
+// Interpreta el nombre de un chunk de caja. Soporta:
+//   v2:    {fecha}__v2__{saveId}__{idx}__{total}__{contenido}
+//   viejo: {fecha}__{idx}__{total}__{contenido}
+function parseCajaChunkName(nombre) {
+  if (!nombre) return null
+  const parts = nombre.split('__')
+  if (parts[1] === 'v2' && parts.length >= 6) {
+    return {
+      date: parts[0],
+      saveId: parts[2],
+      idx: parseInt(parts[3], 10),
+      total: parseInt(parts[4], 10),
+      content: parts.slice(5).join('__')
+    }
+  }
+  if (parts.length >= 4) {
+    return {
+      date: parts[0],
+      saveId: null,
+      idx: parseInt(parts[1], 10),
+      total: parseInt(parts[2], 10),
+      content: parts.slice(3).join('__')
+    }
+  }
+  return null
+}
+
 export default function CajaDiaria({
   currentUser,
   movimientosGlobales = [],
@@ -138,93 +174,17 @@ export default function CajaDiaria({
   const [cajasData, setCajasData] = useState(() => {
     try {
       const stored = localStorage.getItem('caja_diaria_records_v1')
-      if (stored) return JSON.parse(stored)
+      if (stored) return removeDemoRecord(JSON.parse(stored))
     } catch (e) {
       console.error('Error cargando caja diaria local:', e)
     }
-    // Estado inicial de demostración con datos de la planilla ejemplo
-    return {
-      '2025-09-18': {
-        saldoInicial: 1507920,
-        responsable: 'Secretaría de Administración',
-        observaciones: 'Cierre de caja según planilla de secretaría',
-        recuentoManual: 1507920,
-        desgloseBilletes: {},
-        movimientos: [
-          {
-            id: 'demo-1',
-            tipo: 'ingreso',
-            subcategoria: 'ordinario',
-            concepto: 'FAMS',
-            medioPago: 'transferencia_cheque',
-            monto: 109166.43,
-            comprobante: '',
-            observaciones: ''
-          },
-          {
-            id: 'demo-2',
-            tipo: 'ingreso',
-            subcategoria: 'banco',
-            concepto: 'Transferencia de 10523/24 a 10551/45',
-            medioPago: 'transferencia_cheque',
-            monto: 4000000,
-            comprobante: 'Operación en Banco',
-            observaciones: 'Transferencia bancaria entre cuentas'
-          },
-          {
-            id: 'demo-3',
-            tipo: 'ingreso',
-            subcategoria: 'banco',
-            concepto: 'Valores a Depositar',
-            medioPago: 'efectivo',
-            monto: 680000,
-            comprobante: 'Operación 005',
-            observaciones: 'Salón'
-          },
-          {
-            id: 'demo-4',
-            tipo: 'egreso',
-            subcategoria: 'ordinario',
-            concepto: 'Servicios de Farmacia',
-            medioPago: 'efectivo',
-            monto: 36033.5,
-            comprobante: '',
-            observaciones: ''
-          },
-          {
-            id: 'demo-5',
-            tipo: 'egreso',
-            subcategoria: 'ordinario',
-            concepto: 'Luz Sede Social',
-            medioPago: 'efectivo',
-            monto: 11200,
-            comprobante: 'Factura Eden',
-            observaciones: 'Sede'
-          },
-          {
-            id: 'demo-6',
-            tipo: 'egreso',
-            subcategoria: 'ordinario',
-            concepto: 'Luz Sede Social',
-            medioPago: 'transferencia_cheque',
-            monto: 182428.07,
-            comprobante: 'Débito Automático',
-            observaciones: 'Sede'
-          },
-          {
-            id: 'demo-7',
-            tipo: 'egreso',
-            subcategoria: 'ordinario',
-            concepto: 'Gastos Policlinico',
-            medioPago: 'transferencia_cheque',
-            monto: 107400,
-            comprobante: '',
-            observaciones: 'Policlínico'
-          }
-        ]
-      }
-    }
+    // Sin datos de demostración: una PC nueva arranca vacía y toma los datos reales de la base
+    return {}
   })
+
+  // Copia siempre actualizada de las jornadas. Permite armar el registro a guardar de forma síncrona
+  // (React no garantiza ejecutar el updater de setState en el momento, por eso no se puede leer desde ahí).
+  const cajasDataRef = useRef(cajasData)
 
   // Guardar en localStorage ante cambios
   useEffect(() => {
@@ -242,13 +202,45 @@ export default function CajaDiaria({
   )
   const saveTimeoutsRef = useRef({})
   const syncPendingRef = useRef(new Map())
-  const isRemoteUpdateRef = useRef(false)
+  const savesInFlightRef = useRef(new Map()) // fecha -> cantidad de guardados en curso
   const broadcastChannelRef = useRef(null)
 
-  // Guardar una jornada específica en Supabase (particionado en chunks en tabla 'maestros' para sincronización multi-usuario)
+  const markSaveStart = (date) => savesInFlightRef.current.set(date, (savesInFlightRef.current.get(date) || 0) + 1)
+  const markSaveEnd = (date) => {
+    const n = (savesInFlightRef.current.get(date) || 1) - 1
+    if (n <= 0) savesInFlightRef.current.delete(date)
+    else savesInFlightRef.current.set(date, n)
+  }
+
+  // Si un guardado falla (ej. sin conexión), el cambio queda pendiente y se reintenta a los 5 segundos.
+  // Mientras esté pendiente, la sincronización no lo pisa con la versión vieja de la base.
+  const saveDayRef = useRef(null)
+  const retryLater = (date, record) => {
+    if (saveTimeoutsRef.current[date] || syncPendingRef.current.has(date)) return // ya hay un cambio más nuevo en cola
+    syncPendingRef.current.set(date, record)
+    saveTimeoutsRef.current[date] = setTimeout(() => {
+      delete saveTimeoutsRef.current[date]
+      const r = syncPendingRef.current.get(date)
+      syncPendingRef.current.delete(date)
+      if (r) saveDayRef.current?.(date, r)
+    }, 5000)
+  }
+
+  // ¿Hay cambios locales de esta fecha que todavía no terminaron de guardarse?
+  // Mientras sea así, la sincronización remota NO debe pisar esa fecha (evita perder lo que se está cargando).
+  const hasLocalPendingChanges = (date) =>
+    syncPendingRef.current.has(date) || !!saveTimeoutsRef.current[date] || savesInFlightRef.current.has(date)
+
+  // Guardar una jornada específica en Supabase.
+  // Se guarda partida en "chunks" dentro de la tabla 'maestros'. Formato v2:
+  //   {fecha}__v2__{saveId}__{idx}__{total}__{contenido}
+  // Cada guardado usa un saveId nuevo: primero se insertan los chunks nuevos y recién después se borran los de
+  // guardados ANTERIORES. Así nunca hay un momento sin datos, y si dos PCs guardan a la vez no se mezclan chunks:
+  // al leer se toma el guardado completo más reciente.
   const saveDayToSupabase = useCallback(
     async (date, record) => {
       if (!supabase || !date || !record) return
+      markSaveStart(date)
       try {
         setSyncStatus('syncing')
         const json = JSON.stringify(record)
@@ -257,47 +249,70 @@ export default function CajaDiaria({
         for (let i = 0; i < json.length; i += chunkSize) {
           chunks.push(json.slice(i, i + chunkSize))
         }
+        const saveId = newSaveId()
 
-        // 1. Borrar chunks anteriores de esta fecha en Supabase
-        await supabase
-          .from('maestros')
-          .delete()
-          .eq('categoria', '__CAJA_DATA__')
-          .like('nombre', `${date}__%`)
-
-        // 2. Insertar nuevos chunks
+        // 1. Insertar los chunks nuevos
         const rows = chunks.map((chunk, idx) => ({
           categoria: '__CAJA_DATA__',
-          nombre: `${date}__${String(idx).padStart(3, '0')}__${String(chunks.length).padStart(3, '0')}__${chunk}`,
+          nombre: `${date}__v2__${saveId}__${String(idx).padStart(3, '0')}__${String(chunks.length).padStart(3, '0')}__${chunk}`,
           activo: true
         }))
-
         const { error } = await supabase.from('maestros').insert(rows)
         if (error) {
           console.error('Error guardando jornada de caja en Supabase:', error.message)
           setSyncStatus('error')
-        } else {
-          setSyncStatus('saved')
-          setLastSyncTime(new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }))
-          // Emitir broadcast en tiempo real a otras PCs conectadas
-          try {
-            broadcastChannelRef.current?.send({
-              type: 'broadcast',
-              event: 'caja_updated',
-              payload: { date, timestamp: Date.now() }
-            })
-          } catch (bErr) {
-            console.warn('Broadcast send warning:', bErr)
-          }
-          setTimeout(() => setSyncStatus('idle'), 2500)
+          retryLater(date, record)
+          return
         }
+
+        // 2. Borrar los chunks de guardados anteriores de esta fecha (formato viejo o saveId menor)
+        const { data: existentes, error: errSel } = await supabase
+          .from('maestros')
+          .select('id, nombre')
+          .eq('categoria', '__CAJA_DATA__')
+          .like('nombre', `${date}%`)
+        if (!errSel && existentes) {
+          const idsViejos = existentes
+            .filter((r) => {
+              const p = parseCajaChunkName(r.nombre)
+              if (!p || p.date !== date) return false
+              return p.saveId === null || p.saveId < saveId
+            })
+            .map((r) => r.id)
+          if (idsViejos.length > 0) {
+            const { error: errDel } = await supabase.from('maestros').delete().in('id', idsViejos)
+            if (errDel) console.warn('No se pudieron limpiar guardados anteriores de caja:', errDel.message)
+          }
+        }
+
+        setSyncStatus('saved')
+        setLastSyncTime(new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }))
+        // Emitir broadcast en tiempo real a otras PCs conectadas
+        try {
+          broadcastChannelRef.current?.send({
+            type: 'broadcast',
+            event: 'caja_updated',
+            payload: { date, timestamp: Date.now() }
+          })
+        } catch (bErr) {
+          console.warn('Broadcast send warning:', bErr)
+        }
+        setTimeout(() => setSyncStatus('idle'), 2500)
       } catch (err) {
         console.error('Error en saveDayToSupabase:', err)
         setSyncStatus('error')
+        retryLater(date, record)
+      } finally {
+        markSaveEnd(date)
       }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [supabase]
   )
+
+  useEffect(() => {
+    saveDayRef.current = saveDayToSupabase
+  }, [saveDayToSupabase])
 
   // Desencadenar guardado con debounce de 600ms
   const scheduleSaveToSupabase = useCallback(
@@ -311,16 +326,28 @@ export default function CajaDiaria({
       }
 
       saveTimeoutsRef.current[date] = setTimeout(async () => {
-        delete saveTimeoutsRef.current[date]
         const toSave = syncPendingRef.current.get(date)
-        if (toSave) {
-          syncPendingRef.current.delete(date)
-          await saveDayToSupabase(date, toSave)
+        syncPendingRef.current.delete(date)
+        // Se marca "en curso" antes de soltar el timeout, para que la sincronización no pise esta fecha en el medio
+        markSaveStart(date)
+        delete saveTimeoutsRef.current[date]
+        try {
+          if (toSave) await saveDayToSupabase(date, toSave)
+        } finally {
+          markSaveEnd(date)
         }
       }, 600)
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [supabase, saveDayToSupabase]
   )
+
+  // Guarda una jornada en el estado local y programa su guardado en Supabase
+  const commitDay = (date, record) => {
+    cajasDataRef.current = { ...cajasDataRef.current, [date]: record }
+    setCajasData(cajasDataRef.current)
+    scheduleSaveToSupabase(date, record)
+  }
 
   // Forzar guardado inmediato (por ejemplo, en onBlur del input de Saldo Inicial)
   const flushSaveToSupabase = useCallback(
@@ -330,84 +357,96 @@ export default function CajaDiaria({
         clearTimeout(saveTimeoutsRef.current[date])
         delete saveTimeoutsRef.current[date]
       }
-      const record = recordToSave || syncPendingRef.current.get(date) || cajasData[date]
+      const record = recordToSave || syncPendingRef.current.get(date) || cajasDataRef.current[date]
       syncPendingRef.current.delete(date)
       if (record) {
         await saveDayToSupabase(date, record)
       }
     },
-    [supabase, cajasData, saveDayToSupabase]
+    [supabase, saveDayToSupabase]
   )
 
   // Cargar jornadas desde Supabase y sincronizar con localStorage
   const loadCajasFromSupabase = useCallback(async () => {
     if (!supabase) return
     try {
-      const { data, error } = await supabase
-        .from('maestros')
-        .select('*')
-        .eq('categoria', '__CAJA_DATA__')
-
-      if (error) {
-        console.error('Error cargando caja diaria de Supabase:', error.message)
-        return
+      // Paginado: Supabase devuelve como máximo 1000 filas por consulta y cada jornada ocupa varios chunks
+      const PAGE_SIZE = 1000
+      let data = []
+      for (let from = 0; ; from += PAGE_SIZE) {
+        const { data: page, error } = await supabase
+          .from('maestros')
+          .select('nombre')
+          .eq('categoria', '__CAJA_DATA__')
+          .order('id', { ascending: true })
+          .range(from, from + PAGE_SIZE - 1)
+        if (error) {
+          console.error('Error cargando caja diaria de Supabase:', error.message)
+          return
+        }
+        data = data.concat(page || [])
+        if (!page || page.length < PAGE_SIZE) break
       }
 
-      // Si Supabase aún no tiene registros pero en localStorage hay datos (ej. configurados previamente en esta PC), subirlos
-      if (!data || data.length === 0) {
-        const localStored = localStorage.getItem('caja_diaria_records_v1')
-        if (localStored) {
-          try {
-            const parsedLocal = JSON.parse(localStored)
-            for (const [d, rec] of Object.entries(parsedLocal)) {
-              if (rec && (Number(rec.saldoInicial) > 0 || (rec.movimientos && rec.movimientos.length > 0))) {
-                await saveDayToSupabase(d, rec)
-              }
-            }
-          } catch (e) {
-            console.error('Error auto-migrando datos locales a Supabase:', e)
+      // Si Supabase aún no tiene registros pero en esta PC hay datos (configurados previamente), subirlos
+      if (data.length === 0) {
+        const parsedLocal = removeDemoRecord(cajasDataRef.current)
+        for (const [d, rec] of Object.entries(parsedLocal)) {
+          if (rec && (Number(rec.saldoInicial) > 0 || (rec.movimientos && rec.movimientos.length > 0))) {
+            await saveDayToSupabase(d, rec)
           }
         }
         return
       }
 
-      // Reconstruir los registros agrupando los chunks por fecha
+      // Agrupar chunks por fecha y por guardado (saveId)
       const byDate = {}
       data.forEach((item) => {
-        if (!item.nombre) return
-        const parts = item.nombre.split('__')
-        if (parts.length >= 4) {
-          const d = parts[0]
-          const idx = parseInt(parts[1], 10)
-          const content = parts.slice(3).join('__')
-          if (!byDate[d]) byDate[d] = []
-          byDate[d].push({ idx, content })
-        }
+        const p = parseCajaChunkName(item.nombre)
+        if (!p) return
+        const key = p.saveId || '__legacy__'
+        if (!byDate[p.date]) byDate[p.date] = {}
+        if (!byDate[p.date][key]) byDate[p.date][key] = { total: p.total, saveId: p.saveId, parts: [] }
+        byDate[p.date][key].parts.push({ idx: p.idx, content: p.content })
       })
 
       const reconstructed = {}
       Object.keys(byDate).forEach((d) => {
-        byDate[d].sort((a, b) => a.idx - b.idx)
-        try {
-          const fullStr = byDate[d].map((x) => x.content).join('')
-          reconstructed[d] = JSON.parse(fullStr)
-        } catch (e) {
-          console.warn('Error parseando registro de caja para fecha:', d, e)
+        // Candidatos del más reciente al más viejo (el formato viejo queda último)
+        const grupos = Object.values(byDate[d]).sort((a, b) => {
+          if (a.saveId === b.saveId) return 0
+          if (a.saveId === null) return 1
+          if (b.saveId === null) return -1
+          return a.saveId < b.saveId ? 1 : -1
+        })
+        for (const g of grupos) {
+          g.parts.sort((a, b) => a.idx - b.idx)
+          if (g.saveId !== null && g.parts.length !== g.total) continue // guardado incompleto o en curso
+          try {
+            reconstructed[d] = JSON.parse(g.parts.map((x) => x.content).join(''))
+            break
+          } catch (e) {
+            console.warn('Error parseando registro de caja para fecha:', d, e)
+          }
         }
       })
 
-      isRemoteUpdateRef.current = true
-      setCajasData((prev) => {
-        const next = { ...prev, ...reconstructed }
-        try {
-          localStorage.setItem('caja_diaria_records_v1', JSON.stringify(next))
-        } catch (e) {}
-        return next
+      // Ignorar la jornada de demostración si una versión anterior la subió a la base
+      if (removeDemoRecord(reconstructed) !== reconstructed) delete reconstructed[DEMO_DATE]
+
+      // No pisar las fechas que tienen cambios locales sin guardar todavía
+      Object.keys(reconstructed).forEach((d) => {
+        if (hasLocalPendingChanges(d)) delete reconstructed[d]
       })
+      if (Object.keys(reconstructed).length === 0) return
+
+      cajasDataRef.current = { ...cajasDataRef.current, ...reconstructed }
+      setCajasData(cajasDataRef.current)
       setLastSyncTime(new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }))
     } catch (err) {
       console.error('Error en loadCajasFromSupabase:', err)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supabase, saveDayToSupabase])
 
   // Escuchar cambios en tiempo real desde Supabase (Broadcast + Polling + Focus)
@@ -588,23 +627,12 @@ export default function CajaDiaria({
     }
   }, [currentCaja])
 
-  // Actualizar un campo de la jornada actual
+  // Actualizar un campo de la jornada actual.
+  // El registro se arma ANTES de llamar a setState (desde cajasDataRef), así siempre se programa el guardado.
+  // Si el día todavía no existe, se parte de currentCaja para conservar el saldo inicial arrastrado del día anterior.
   const updateCurrentCaja = (field, value) => {
-    let updatedRecord = null
-    setCajasData((prev) => {
-      const existing = prev[selectedDate] || currentCaja
-      updatedRecord = {
-        ...existing,
-        [field]: value
-      }
-      return {
-        ...prev,
-        [selectedDate]: updatedRecord
-      }
-    })
-    if (updatedRecord) {
-      scheduleSaveToSupabase(selectedDate, updatedRecord)
-    }
+    const existing = cajasDataRef.current[selectedDate] || currentCaja
+    commitDay(selectedDate, { ...existing, [field]: value })
   }
 
   // Navegación de días
@@ -632,14 +660,14 @@ export default function CajaDiaria({
       ? maestros.ingresosTipos
       : CONCEPTOS_INGRESOS_FALLBACK
     return Array.from(new Set(list)).sort((a, b) => a.localeCompare(b, 'es'))
-  }, [maestros?.ingresosTipos])
+  }, [maestros])
 
   const allEgresosConceptos = useMemo(() => {
     const list = maestros && maestros.conceptosGastos && maestros.conceptosGastos.length > 0
       ? maestros.conceptosGastos
       : CONCEPTOS_EGRESOS_FALLBACK
     return Array.from(new Set(list)).sort((a, b) => a.localeCompare(b, 'es'))
-  }, [maestros?.conceptosGastos])
+  }, [maestros])
 
   // Abrir modal de nuevo movimiento
   const openNewModal = (tipo = 'ingreso', subcategoria = 'ordinario') => {
@@ -937,54 +965,19 @@ export default function CajaDiaria({
   // Guardar arqueo
   const handleSaveArqueo = () => {
     const hasBilletes = Object.values(billetesTemp).some((q) => Number(q) > 0)
-    let updatedRecord = null
+    // Si el día todavía no tiene registro, se parte de currentCaja (conserva el saldo inicial arrastrado)
+    const existing = cajasDataRef.current[selectedDate] || currentCaja
 
     if (hasBilletes) {
       const calcTotal = DENOMINACIONES_BILLETES.reduce((acc, b) => {
         const qty = Number(billetesTemp[b.value]) || 0
         return acc + qty * b.value
       }, 0)
-      setCajasData((prev) => {
-        const existing = prev[selectedDate] || {}
-        updatedRecord = {
-          ...existing,
-          desgloseBilletes: billetesTemp,
-          recuentoManual: calcTotal
-        }
-        scheduleSaveToSupabase(selectedDate, updatedRecord)
-        return {
-          ...prev,
-          [selectedDate]: updatedRecord
-        }
-      })
+      commitDay(selectedDate, { ...existing, desgloseBilletes: billetesTemp, recuentoManual: calcTotal })
     } else if (recuentoDirectoInput !== '') {
-      setCajasData((prev) => {
-        const existing = prev[selectedDate] || {}
-        updatedRecord = {
-          ...existing,
-          desgloseBilletes: {},
-          recuentoManual: Number(recuentoDirectoInput)
-        }
-        scheduleSaveToSupabase(selectedDate, updatedRecord)
-        return {
-          ...prev,
-          [selectedDate]: updatedRecord
-        }
-      })
+      commitDay(selectedDate, { ...existing, desgloseBilletes: {}, recuentoManual: Number(recuentoDirectoInput) })
     } else {
-      setCajasData((prev) => {
-        const existing = prev[selectedDate] || {}
-        updatedRecord = {
-          ...existing,
-          desgloseBilletes: {},
-          recuentoManual: null
-        }
-        scheduleSaveToSupabase(selectedDate, updatedRecord)
-        return {
-          ...prev,
-          [selectedDate]: updatedRecord
-        }
-      })
+      commitDay(selectedDate, { ...existing, desgloseBilletes: {}, recuentoManual: null })
     }
 
     setIsArqueoModalOpen(false)
