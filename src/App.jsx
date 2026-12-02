@@ -118,6 +118,25 @@ const sortAlphabetical = (arr = []) => {
   return [...arr].sort((a, b) => (a || '').localeCompare(b || '', 'es', { sensitivity: 'base' }))
 }
 
+// Períodos de honorarios ("Hon Ene 27") ordenados por mes: el año más reciente primero y,
+// dentro de cada año, de enero a diciembre. Lo que no tenga formato de período va al final (alfabético).
+const MESES_ORDEN_HON = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, set: 9, sep: 9, oct: 10, nov: 11, dic: 12 }
+const claveMesHonorario = (txt) => {
+  const m = String(txt || '').toLowerCase().match(/(ene|feb|mar|abr|may|jun|jul|ago|set|sep|oct|nov|dic)[a-z]*\.?\s+(\d{2}|\d{4})\s*$/)
+  if (!m) return null
+  const anio = Number(m[2].length === 2 ? `20${m[2]}` : m[2])
+  return { anio, mes: MESES_ORDEN_HON[m[1]] }
+}
+const sortPeriodosHonorarios = (arr = []) =>
+  [...arr].sort((a, b) => {
+    const ka = claveMesHonorario(a)
+    const kb = claveMesHonorario(b)
+    if (ka && kb) return kb.anio - ka.anio || ka.mes - kb.mes
+    if (ka) return -1
+    if (kb) return 1
+    return (a || '').localeCompare(b || '', 'es', { sensitivity: 'base' })
+  })
+
 const getTodayLocalDate = () => {
   const d = new Date()
   const year = d.getFullYear()
@@ -467,6 +486,18 @@ const defaultMaestros = {
     'Otros Egresos'
   ],
   conceptosHonorarios: [
+    'Hon Ene 27',
+    'Hon Feb 27',
+    'Hon Mar 27',
+    'Hon Abr 27',
+    'Hon May 27',
+    'Hon Jun 27',
+    'Hon Jul 27',
+    'Hon Ago 27',
+    'Hon Set 27',
+    'Hon Oct 27',
+    'Hon Nov 27',
+    'Hon Dic 27',
     'Hon Ene 26',
     'Hon Feb 26',
     'Hon Mar 26',
@@ -1132,7 +1163,10 @@ export default function App() {
   const displayedCatalogItems = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase()
     if (!q) {
-      const list = sortAlphabetical(maestros[activeCatalogTab] || [])
+      const list =
+        activeCatalogTab === 'conceptosHonorarios'
+          ? sortPeriodosHonorarios(maestros[activeCatalogTab] || [])
+          : sortAlphabetical(maestros[activeCatalogTab] || [])
       return list.map((item, index) => ({
         catalogKey: activeCatalogTab,
         item,
@@ -1205,6 +1239,45 @@ export default function App() {
     } catch (err) {
       reportDbError(`guardar "${trimmed}" en el catálogo`, err)
     }
+  }
+
+  // Genera los 12 períodos de honorarios de un año ("Hon Ene 27" ... "Hon Dic 27"), solo los que falten
+  const MESES_HON = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic']
+  const anioSiguienteHonorarios = useMemo(() => {
+    const anios = (maestros.conceptosHonorarios || [])
+      .map((c) => String(c).match(/(\d{2})\s*$/))
+      .filter(Boolean)
+      .map((m) => Number(m[1]))
+    if (!anios.length) return new Date().getFullYear() % 100
+    // Si al último año todavía le faltan meses, se completa ese; si está completo, se genera el siguiente
+    const ultimo = Math.max(...anios)
+    return anios.filter((a) => a === ultimo).length < 12 ? ultimo : ultimo + 1
+  }, [maestros.conceptosHonorarios])
+
+  const handleGenerarPeriodosHonorarios = async (anio2) => {
+    const yy = String(anio2).padStart(2, '0')
+    const existentes = new Set((maestros.conceptosHonorarios || []).map((c) => String(c).trim().toLowerCase()))
+    const nuevos = MESES_HON.map((m) => `Hon ${m} ${yy}`).filter((n) => !existentes.has(n.toLowerCase()))
+    if (nuevos.length === 0) {
+      alert(`Los 12 períodos de honorarios de 20${yy} ya existen.`)
+      return
+    }
+    if (!window.confirm(`¿Generar ${nuevos.length} períodos de honorarios de 20${yy}?
+
+${nuevos.join(', ')}`)) return
+
+    const { error } = await supabase
+      .from('maestros')
+      .upsert(nuevos.map((nombre) => ({ categoria: 'conceptosHonorarios', nombre, activo: true })), {
+        onConflict: 'categoria,nombre'
+      })
+    if (reportDbError(`generar los períodos de honorarios de 20${yy}`, error)) return
+
+    setMaestros((prev) => ({
+      ...prev,
+      conceptosHonorarios: sortAlphabetical([...(prev.conceptosHonorarios || []), ...nuevos])
+    }))
+    alert(`✅ Se generaron ${nuevos.length} períodos de honorarios de 20${yy}.`)
   }
 
   // Reemplaza el CUIT guardado de una entidad: primero inserta el nuevo y después borra los anteriores,
@@ -5626,7 +5699,9 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                     <span className="font-semibold text-slate-300 uppercase tracking-wider">
                       {catalogSearch.trim() !== ''
                         ? `Búsqueda Global en Todas las Tablas ("${catalogSearch}")`
-                        : `Listado de ${catalogLabels[activeCatalogTab] || activeCatalogTab} (Orden Alfabético)`}
+                        : `Listado de ${catalogLabels[activeCatalogTab] || activeCatalogTab} (${
+                            activeCatalogTab === 'conceptosHonorarios' ? 'Ordenado por Mes' : 'Orden Alfabético'
+                          })`}
                     </span>
                     {catalogSearch.trim() !== '' && (
                       <button
@@ -5639,6 +5714,17 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                     )}
                   </div>
                   <div className="flex items-center gap-3">
+                    {activeCatalogTab === 'conceptosHonorarios' && catalogSearch.trim() === '' && (
+                      <button
+                        type="button"
+                        onClick={() => handleGenerarPeriodosHonorarios(anioSiguienteHonorarios)}
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-600/20 text-blue-300 hover:bg-blue-600 hover:text-white border border-blue-500/30 transition cursor-pointer"
+                        title="Agregar los 12 meses del año (Hon Ene ... Hon Dic)"
+                      >
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>Generar períodos 20{String(anioSiguienteHonorarios).padStart(2, '0')}</span>
+                      </button>
+                    )}
                     {!['proveedores', 'medicos', 'empleados', 'conceptosGastos', 'conceptosHonorarios', 'ingresosTipos', 'sedes', 'impuestos'].includes(activeCatalogTab) && catalogSearch.trim() === '' && (
                       <button
                         type="button"
@@ -6996,7 +7082,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                   >
                     <option value="">-- Seleccione opción sugerida --</option>
                     {(modalType === 'MEDICO'
-                      ? maestros.conceptosHonorarios || []
+                      ? sortPeriodosHonorarios(maestros.conceptosHonorarios || [])
                       : maestros.conceptosGastos || []
                     ).map((item) => (
                       <option key={item} value={item}>
