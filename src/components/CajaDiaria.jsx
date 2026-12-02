@@ -540,6 +540,8 @@ export default function CajaDiaria({
 
   // Modal para calculadora de arqueo
   const [isArqueoModalOpen, setIsArqueoModalOpen] = useState(false)
+  // Texto del Saldo Inicial mientras se escribe (null = no se está editando). Evita el "0" adelante.
+  const [saldoInicialTxt, setSaldoInicialTxt] = useState(null)
 
   // Modales por pasos
   const pasosMovCaja = usePasos(TITULOS_PASOS_MOV_CAJA.length)
@@ -1375,54 +1377,71 @@ export default function CajaDiaria({
         </div>
       </div>
 
-      {/* KPI METRICS CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 print:hidden">
-        {/* Saldo Inicial Efectivo */}
-        <div className="bg-slate-900/90 border border-slate-800 p-3.5 rounded-2xl relative overflow-hidden group hover:border-slate-700 transition">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Saldo Inicial Ef.</span>
-            <div className="p-1.5 rounded-xl bg-amber-500/10 text-amber-400">
-              <Wallet className="w-3.5 h-3.5" />
-            </div>
+      {/* SALDO INICIAL (barra a lo ancho, arriba de las tarjetas) */}
+      <div className="bg-slate-900/90 border border-amber-500/30 px-4 py-3 rounded-2xl flex flex-col sm:flex-row sm:items-center gap-3 print:hidden">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400">
+            <Wallet className="w-4 h-4" />
           </div>
-          <div className="mt-2 flex items-center gap-1.5">
-            <input
-              type="number"
-              value={currentCaja.saldoInicial ?? ''}
-              onChange={(e) => updateCurrentCaja('saldoInicial', e.target.value === '' ? 0 : Number(e.target.value))}
-              onBlur={() => flushSaveToSupabase(selectedDate)}
-              readOnly={cajaCerrada}
-              placeholder="0.00"
-              className="text-lg md:text-xl font-black text-white bg-slate-950/60 border border-slate-700/60 rounded-lg px-2 py-0.5 w-full focus:outline-none focus:border-amber-500 transition"
-            />
-            <button
-              type="button"
-              disabled={cajaCerrada}
-              onClick={() => {
-                flushSaveToSupabase(selectedDate)
-                showToast(`✅ Saldo Inicial (${fmtMoney(currentCaja.saldoInicial)}) guardado y sincronizado en la nube.`)
-              }}
-              title="Guardar saldo inicial en la nube ahora para que lo vean todas las PCs"
-              className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer transition whitespace-nowrap shadow-sm"
-            >
-              Guardar
-            </button>
-          </div>
-          <div className="flex items-center justify-between mt-1">
-            <p className="text-[10px] text-slate-500">Apertura en efectivo físico</p>
-            {syncStatus === 'syncing' && (
-              <span className="text-[10px] text-amber-400 flex items-center gap-1 font-medium">
-                <RefreshCw className="w-2.5 h-2.5 animate-spin" /> Guardando...
-              </span>
-            )}
-            {syncStatus === 'saved' && (
-              <span className="text-[10px] text-emerald-400 flex items-center gap-1 font-medium">
-                <Check className="w-2.5 h-2.5" /> En la nube
-              </span>
-            )}
+          <div>
+            <p className="text-xs font-bold text-slate-200 uppercase tracking-wider">Saldo Inicial en Efectivo</p>
+            <p className="text-[10px] text-slate-500">Apertura en efectivo físico del día</p>
           </div>
         </div>
 
+        <div className="flex items-center gap-2 flex-1 sm:max-w-md">
+          <span className="text-lg font-black text-slate-400">$</span>
+          <input
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            value={saldoInicialTxt ?? (Number(currentCaja.saldoInicial) ? String(currentCaja.saldoInicial) : '')}
+            onFocus={() => setSaldoInicialTxt(Number(currentCaja.saldoInicial) ? String(currentCaja.saldoInicial) : '')}
+            onChange={(e) => {
+              setSaldoInicialTxt(e.target.value)
+              updateCurrentCaja('saldoInicial', e.target.value === '' ? 0 : Number(e.target.value))
+            }}
+            onBlur={() => {
+              setSaldoInicialTxt(null)
+              flushSaveToSupabase(selectedDate)
+            }}
+            readOnly={cajaCerrada}
+            placeholder="0,00"
+            className="text-xl font-black text-white bg-slate-950/60 border border-slate-700/60 rounded-lg px-3 py-1.5 w-full focus:outline-none focus:border-amber-500 transition"
+          />
+          <button
+            type="button"
+            disabled={cajaCerrada}
+            onClick={() => {
+              flushSaveToSupabase(selectedDate)
+              showToast(`✅ Saldo Inicial (${fmtMoney(currentCaja.saldoInicial)}) guardado y sincronizado en la nube.`)
+            }}
+            title="Guardar saldo inicial en la nube ahora para que lo vean todas las PCs"
+            className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 text-xs font-bold cursor-pointer transition whitespace-nowrap shadow-sm"
+          >
+            Guardar
+          </button>
+        </div>
+
+        <div className="flex items-center gap-3 sm:ml-auto text-[11px]">
+          <span className="text-slate-400">
+            = <strong className="text-amber-300">{fmtMoney(currentCaja.saldoInicial)}</strong>
+          </span>
+          {syncStatus === 'syncing' && (
+            <span className="text-amber-400 flex items-center gap-1 font-medium">
+              <RefreshCw className="w-3 h-3 animate-spin" /> Guardando...
+            </span>
+          )}
+          {syncStatus === 'saved' && (
+            <span className="text-emerald-400 flex items-center gap-1 font-medium">
+              <Check className="w-3 h-3" /> En la nube
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* KPI METRICS CARDS */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 print:hidden">
         {/* Total Ingresos */}
         <div className="bg-slate-900/90 border border-slate-800 p-3.5 rounded-2xl relative overflow-hidden group hover:border-slate-700 transition">
           <div className="flex items-center justify-between">
