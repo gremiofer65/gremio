@@ -121,6 +121,48 @@ const sortAlphabetical = (arr = []) => {
 
 // Períodos de honorarios ("Hon Ene 27") ordenados por mes: el año más reciente primero y,
 // dentro de cada año, de enero a diciembre. Lo que no tenga formato de período va al final (alfabético).
+// ---- Pagos a empleados: detalle de lo que se paga (Sueldo, Aguinaldo, Liquidación final...) ----
+const MESES_NOMBRE = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+const fmtImporteEmp = (n) => (Number(n) || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+// Arma el detalle corto, el detalle extenso y el total a partir de los ítems
+const resumirItemsEmpleado = (items = []) => {
+  const validos = items.filter((it) => String(it.concepto || '').trim())
+  const total = validos.reduce((a, it) => a + (Number(it.importe) || 0), 0)
+  return {
+    detalle: validos.map((it) => it.concepto.trim()).join(' / '),
+    detalleExtenso: validos.map((it) => `${it.concepto.trim()}: $ ${fmtImporteEmp(it.importe)}`).join('\n'),
+    total: Math.round(total * 100) / 100
+  }
+}
+// Recupera los ítems desde el detalle extenso guardado ("Sueldo Julio 2026: $ 450.000,00")
+const itemsEmpleadoDesdeTexto = (texto = '', detalle = '') => {
+  const items = String(texto || '')
+    .split('\n')
+    .map((l) => l.match(/^(.+?):\s*\$?\s*(-?[\d.]+(?:,\d+)?)\s*$/))
+    .filter(Boolean)
+    .map((m) => ({ concepto: m[1].trim(), importe: String(Number(m[2].replace(/\./g, '').replace(',', '.'))) }))
+  if (items.length) return items
+  return [{ concepto: detalle || '', importe: '' }]
+}
+// Sugerencias según la fecha del pago
+const sugerenciasPagoEmpleado = (fecha) => {
+  const [y, m] = String(fecha || '').split('-').map(Number)
+  const anio = y || new Date().getFullYear()
+  const mes = m ? m - 1 : new Date().getMonth()
+  const anterior = mes === 0 ? { mes: 11, anio: anio - 1 } : { mes: mes - 1, anio }
+  return [
+    `Sueldo ${MESES_NOMBRE[anterior.mes]} ${anterior.anio}`,
+    `Sueldo ${MESES_NOMBRE[mes]} ${anio}`,
+    `Aguinaldo 1º semestre ${anio}`,
+    `Aguinaldo 2º semestre ${anio}`,
+    `Vacaciones ${anio}`,
+    'Liquidación final',
+    'Horas extras',
+    'Adelanto de sueldo',
+    'Premio / Bonificación'
+  ]
+}
+
 const MESES_ORDEN_HON = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, set: 9, sep: 9, oct: 10, nov: 11, dic: 12 }
 const claveMesHonorario = (txt) => {
   const m = String(txt || '').toLowerCase().match(/(ene|feb|mar|abr|may|jun|jul|ago|set|sep|oct|nov|dic)[a-z]*\.?\s+(\d{2}|\d{4})\s*$/)
@@ -2569,6 +2611,18 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
     setFormData((prev) => {
       const updated = { ...prev, [field]: value }
 
+      // Empleados: los ítems pagados arman el detalle y el total
+      if (field === 'itemsEmpleado') {
+        const r = resumirItemsEmpleado(value)
+        updated.detalle = r.detalle
+        updated.detalleExtenso = r.detalleExtenso
+        if (r.total > 0) updated.pagosS = r.total.toFixed(2)
+      }
+      if (field === 'rubro' && value === 'EMPLEADOS') {
+        updated.facturaNro = ''
+        if (!prev.itemsEmpleado?.length) updated.itemsEmpleado = [{ concepto: '', importe: '' }]
+      }
+
       // Período contable automático (solo en cargas nuevas y si no se eligió a mano):
       //  - con fecha de pago -> mes del PAGO (ej. factura de noviembre pagada en diciembre = DICIEMBRE)
       //  - pendiente de pago -> mes de la fecha del comprobante
@@ -3046,6 +3100,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
       empresaConcepto: mov.empresaConcepto || '',
       detalle: mov.detalle || '',
       detalleExtenso: mov.detalleExtenso || '',
+      itemsEmpleado: mov.rubro === 'EMPLEADOS' ? itemsEmpleadoDesdeTexto(mov.detalleExtenso, mov.detalle) : [],
       realizadoEn: mov.realizadoEn || sedePorDefecto,
       fechaPago: mov.fechaPago ? String(mov.fechaPago).slice(0, 10) : '',
       chequeOperacion: mov.chequeOperacion || '',
@@ -6963,6 +7018,68 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                       )}
                     </div>
 
+                    {formData.rubro === 'EMPLEADOS' ? (
+                      <div className="sm:col-span-2 bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-semibold text-slate-300">
+                            2. ¿Qué se le paga? <span className="text-rose-400">*</span>
+                          </label>
+                          <span className="text-[11px] text-slate-400">
+                            Total: <strong className="text-emerald-400 font-mono">{fmtMoney(resumirItemsEmpleado(formData.itemsEmpleado).total)}</strong>
+                          </span>
+                        </div>
+                        <datalist id="sugerencias-pago-empleado">
+                          {sugerenciasPagoEmpleado(formData.fechaPago || formData.fecha).map((sug) => (
+                            <option key={sug} value={sug} />
+                          ))}
+                        </datalist>
+                        {(formData.itemsEmpleado?.length ? formData.itemsEmpleado : [{ concepto: '', importe: '' }]).map((it, i, lista) => (
+                          <div key={i} className="grid grid-cols-[1fr_9rem_2rem] gap-2">
+                            <input
+                              type="text"
+                              list="sugerencias-pago-empleado"
+                              placeholder="Ej: Sueldo Julio 2026, Aguinaldo, Liquidación final..."
+                              value={it.concepto}
+                              onChange={(e) =>
+                                handleInputChange('itemsEmpleado', lista.map((x, k) => (k === i ? { ...x, concepto: e.target.value } : x)))
+                              }
+                              className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+                            />
+                            <input
+                              type="number"
+                              step="0.01"
+                              placeholder="Importe"
+                              value={it.importe}
+                              onChange={(e) =>
+                                handleInputChange('itemsEmpleado', lista.map((x, k) => (k === i ? { ...x, importe: e.target.value } : x)))
+                              }
+                              className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-200 font-mono focus:outline-none focus:border-blue-500"
+                            />
+                            <button
+                              type="button"
+                              disabled={lista.length <= 1}
+                              onClick={() => handleInputChange('itemsEmpleado', lista.filter((_, k) => k !== i))}
+                              className="text-slate-500 hover:text-rose-400 disabled:opacity-30 cursor-pointer flex items-center justify-center"
+                              title="Quitar"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleInputChange('itemsEmpleado', [
+                              ...(formData.itemsEmpleado?.length ? formData.itemsEmpleado : [{ concepto: '', importe: '' }]),
+                              { concepto: '', importe: '' }
+                            ])
+                          }
+                          className="text-xs text-blue-300 hover:text-blue-200 cursor-pointer flex items-center gap-1"
+                        >
+                          <PlusCircle className="w-3.5 h-3.5" /> Agregar otro concepto
+                        </button>
+                      </div>
+                    ) : (
                     <div>
                       <label className="text-xs font-semibold text-slate-300 block mb-1">
                         2. Comprobante / Factura Nº
@@ -6985,6 +7102,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                         </span>
                       )}
                     </div>
+                    )}
                   </div>
                 </>
               ) : (
@@ -7126,6 +7244,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                   </select>
                 </div>
 
+                {!(modalType === 'EGRESO' && formData.rubro === 'EMPLEADOS') && (
                 <div>
                   <label className="text-xs font-semibold text-slate-300 block mb-1">
                     {modalType === 'MEDICO' ? 'Período / Detalle' : 'Concepto / Detalle'} <span className="text-rose-400">*</span>
@@ -7158,6 +7277,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                     />
                   </div>
                 </div>
+                )}
               </div>
 
               {/* Detalle Extenso / Observaciones Amplias */}
