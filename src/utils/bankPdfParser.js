@@ -595,6 +595,12 @@ function fillAccountInWorksheet(targetWs, pdfItem) {
     catTotals[c.categoria] = c
   })
 
+  // Importes NETOS por categoría: un contraasiento (ej. "256.000,00A" en INTERDEPOSITOS) es un crédito
+  // dentro de una categoría de débitos y debe restarse; si no, la fórmula SUBTOTAL de la planilla
+  // (saldo anterior - débitos + depósitos) no coincide con el saldo final del banco al recalcular Excel.
+  const netoDebito = (cat) => (catTotals[cat] ? catTotals[cat].debitos - catTotals[cat].creditos : 0)
+  const netoCredito = (cat) => (catTotals[cat] ? catTotals[cat].creditos - catTotals[cat].debitos : 0)
+
   let excelSaldoAnteriorOriginal = null
   let chequesPendientes = 0
   let depositosPendientes = 0
@@ -653,23 +659,17 @@ function fillAccountInWorksheet(targetWs, pdfItem) {
     if (labelNorm === 'saldoanteriorsbco' && pdfItem.saldoAnterior !== null && pdfItem.saldoAnterior !== undefined) {
       setAmount(pdfItem.saldoAnterior)
     } else if (labelNorm === 'impuestosdebcred') {
-      const deb = catTotals['IMPUESTOS DEB/CRED'] ? catTotals['IMPUESTOS DEB/CRED'].debitos : 0
-      setAmount(deb)
+      setAmount(netoDebito('IMPUESTOS DEB/CRED'))
     } else if (labelNorm === 'ivadebito') {
-      const deb = catTotals['IVA DEBITO'] ? catTotals['IVA DEBITO'].debitos : 0
-      setAmount(deb)
+      setAmount(netoDebito('IVA DEBITO'))
     } else if (labelNorm === 'comisionesygastos') {
-      const deb = catTotals['COMISIONES Y GASTOS'] ? catTotals['COMISIONES Y GASTOS'].debitos : 0
-      setAmount(deb)
+      setAmount(netoDebito('COMISIONES Y GASTOS'))
     } else if (labelNorm === 'chequesdebitados') {
-      const deb = catTotals['CHEQUES DEBITADOS'] ? catTotals['CHEQUES DEBITADOS'].debitos : 0
-      setAmount(deb)
+      setAmount(netoDebito('CHEQUES DEBITADOS'))
     } else if (labelNorm === 'interdepositos') {
-      const deb = catTotals['INTERDEPOSITOS'] ? catTotals['INTERDEPOSITOS'].debitos : 0
-      setAmount(deb)
+      setAmount(netoDebito('INTERDEPOSITOS'))
     } else if (labelNorm === 'depositos') {
-      const cred = catTotals['DEPOSITOS'] ? catTotals['DEPOSITOS'].creditos : 0
-      setAmount(cred)
+      setAmount(netoCredito('DEPOSITOS'))
     } else if (labelNorm === 'subtotal' && pdfItem.saldoFinal !== null && pdfItem.saldoFinal !== undefined) {
       setAmount(pdfItem.saldoFinal)
     }
@@ -967,6 +967,9 @@ export async function autocompletarExcelConciliacionSindicato(excelFile, pdfAnal
       cuentasActualizadas.push(verif.accountLabel)
     }
   }
+
+  // Forzar a Excel a recalcular todas las fórmulas al abrir, para que no queden resultados viejos en caché
+  workbook.calcProperties = { ...(workbook.calcProperties || {}), fullCalcOnLoad: true }
 
   // 3. Escribir y descargar el archivo Excel actualizado con ambas columnas completadas y todas las hojas
   const updatedBuffer = await workbook.xlsx.writeBuffer()
