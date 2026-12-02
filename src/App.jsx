@@ -10,6 +10,7 @@ import { usePasos, Paso, IndicadorPasos, BotonesPasos } from './components/Pasos
 // Módulos pesados (Excel, lector de PDF bancarios) se cargan recién cuando se abre su pestaña
 const CajaDiaria = lazy(() => import('./components/CajaDiaria'))
 const ModuloBancos = lazy(() => import('./components/ModuloBancos'))
+const LibroDiario = lazy(() => import('./components/LibroDiario'))
 import {
   LayoutDashboard,
   BookOpen,
@@ -3775,6 +3776,24 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
 
             <button
               onClick={() => {
+                setActiveTab('librodiario')
+                setIsMobileSidebarOpen(false)
+              }}
+              title="Libro Diario"
+              className={`w-full flex items-center ${
+                isSidebarCollapsed ? 'md:justify-center md:px-0 md:py-3' : 'gap-3 px-3.5 py-2.5'
+              } rounded-xl text-sm font-medium transition-all cursor-pointer ${
+                activeTab === 'librodiario'
+                  ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/30'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              <BookOpen className="w-4 h-4 text-amber-400 shrink-0" />
+              {!isSidebarCollapsed && <span className="truncate">Libro Diario</span>}
+            </button>
+
+            <button
+              onClick={() => {
                 setActiveTab('cheques')
                 setIsMobileSidebarOpen(false)
               }}
@@ -3972,6 +3991,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                 {activeTab === 'cuentacorriente' && 'Cuentas Corrientes'}
                 {activeTab === 'libro' && 'Planilla Gremio'}
                 {activeTab === 'cajadiaria' && 'Planilla de Caja Diaria'}
+                {activeTab === 'librodiario' && 'Libro Diario'}
                 {activeTab === 'cheques' && 'Gestión y Cartera de Cheques'}
                 {activeTab === 'ivacompras' && 'Libro IVA Compras Digital'}
                 {activeTab === 'bancos' && 'Cuentas Bancarias & Conciliación'}
@@ -6299,6 +6319,13 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
               supabase={supabase}
               fmtMoney={fmtMoney}
             />
+            </Suspense>
+          )}
+
+          {/* TAB LIBRO DIARIO */}
+          {activeTab === 'librodiario' && (
+            <Suspense fallback={<div className="p-8 text-center text-slate-400">Cargando módulo...</div>}>
+              <LibroDiario supabase={supabase} fmtMoney={fmtMoney} />
             </Suspense>
           )}
 
