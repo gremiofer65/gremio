@@ -2620,6 +2620,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
       }
       if (field === 'rubro' && value === 'EMPLEADOS') {
         updated.facturaNro = ''
+        updated.tipoComprobante = 'RECIBO_X'
         if (!prev.itemsEmpleado?.length) updated.itemsEmpleado = [{ concepto: '', importe: '' }]
       }
 
@@ -7317,7 +7318,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                 <div className="bg-slate-950 p-3.5 sm:p-4 rounded-xl border border-slate-800 space-y-3">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-800">
                     <span className="text-xs font-bold text-slate-200">
-                      Desglose Fiscal & Comprobante (Libro IVA Compras)
+                      {formData.rubro === 'EMPLEADOS' ? 'Importe a pagar' : 'Desglose Fiscal & Comprobante (Libro IVA Compras)'}
                     </span>
                     <span className="text-[10px] text-slate-400 font-mono">
                       Total: <strong className="text-emerald-400 font-bold">{fmtMoney(formData.pagosS || 0)}</strong>
@@ -7325,6 +7326,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {formData.rubro !== 'EMPLEADOS' && (
                     <div>
                       <label className="text-[11px] font-semibold text-slate-300 block mb-1">
                         Tipo de Comprobante
@@ -7344,6 +7346,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                         <option value="NOTA_DEBITO_A">Nota de Débito A</option>
                       </select>
                     </div>
+                    )}
 
                     <div>
                       <label className="text-[11px] font-semibold text-slate-300 block mb-1">
@@ -7361,8 +7364,8 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                     </div>
                   </div>
 
-                  {/* Detalle IVA si es Factura A / M o tiene discriminación */}
-                  {(formData.tipoComprobante === 'FACTURA_A' || formData.tipoComprobante === 'FACTURA_M' || formData.tipoComprobante === 'NOTA_CREDITO_A' || formData.tipoComprobante === 'NOTA_DEBITO_A') ? (
+                  {/* Detalle IVA si es Factura A / M o tiene discriminación (no aplica a sueldos) */}
+                  {formData.rubro === 'EMPLEADOS' ? null : (formData.tipoComprobante === 'FACTURA_A' || formData.tipoComprobante === 'FACTURA_M' || formData.tipoComprobante === 'NOTA_CREDITO_A' || formData.tipoComprobante === 'NOTA_DEBITO_A') ? (
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 animate-in fade-in">
                       <div>
                         <label className="text-[10px] font-medium text-slate-400 block mb-0.5">

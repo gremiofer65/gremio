@@ -25,8 +25,8 @@ export default function LibroIvaCompras({
   // Filtrar comprobantes de compras / egresos y honorarios
   const compras = useMemo(() => {
     return movimientos.filter((m) => {
-      // Solo compras/egresos y médicos (no ingresos)
-      const esCompra = m.rubro !== 'INGRESOS' && (!m.ingresosS || m.ingresosS === 0) && (m.pagosS > 0 || m.pagosMed > 0 || m.total > 0)
+      // Solo compras/egresos y médicos (no ingresos ni sueldos de empleados)
+      const esCompra = m.rubro !== 'INGRESOS' && m.rubro !== 'EMPLEADOS' && (!m.ingresosS || m.ingresosS === 0) && (m.pagosS > 0 || m.pagosMed > 0 || m.total > 0)
       if (!esCompra) return false
 
       // Filtro mes
