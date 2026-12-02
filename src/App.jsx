@@ -3,6 +3,7 @@ import initialData from './initialData.json'
 import { supabase } from './lib/supabaseClient'
 import LibroIvaCompras from './components/LibroIvaCompras'
 import OrdenesPagoModal from './components/OrdenesPagoModal'
+import LoginPin, { CambiarPinModal, nombreDeUsuario, recordarUsuario } from './components/LoginPin'
 // Módulos pesados (Excel, lector de PDF bancarios) se cargan recién cuando se abre su pestaña
 const CajaDiaria = lazy(() => import('./components/CajaDiaria'))
 const ModuloBancos = lazy(() => import('./components/ModuloBancos'))
@@ -42,7 +43,6 @@ import {
   LogIn,
   LogOut,
   ShieldCheck,
-  User,
   KeyRound,
   Menu,
   ArrowLeft,
@@ -607,76 +607,42 @@ const defaultMaestrosCuit = {
 export default function App() {
   // Authentication State con Supabase Auth
   const [isAuthenticated, setIsAuthenticated] = useState(false)
-  const [authEmail, setAuthEmail] = useState('')
-  const [authPassword, setAuthPassword] = useState('')
-  const [authError, setAuthError] = useState('')
-  const [isAuthLoading, setIsAuthLoading] = useState(false)
   const [currentUser, setCurrentUser] = useState(null)
+  const [authUser, setAuthUser] = useState(null)
+  // null | 'obligatorio' (primer ingreso sin PIN) | 'cambiar'
+  const [pinModal, setPinModal] = useState(null)
+
+  const aplicarSesion = useCallback((user) => {
+    if (user) {
+      setIsAuthenticated(true)
+      setAuthUser(user)
+      setCurrentUser({
+        id: user.id,
+        email: user.email,
+        nombre: nombreDeUsuario(user),
+        rol: 'Administrador'
+      })
+      recordarUsuario(nombreDeUsuario(user), user.email)
+      // Si todavía no creó su PIN, se le pide (puede dejarlo para más tarde)
+      if (!user.user_metadata?.pin_configurado && !sessionStorage.getItem('pin_mas_tarde')) {
+        setPinModal((m) => m || 'obligatorio')
+      }
+    } else {
+      setIsAuthenticated(false)
+      setAuthUser(null)
+      setCurrentUser(null)
+      setPinModal(null)
+    }
+  }, [])
 
   // Escuchar y restaurar sesión activa de Supabase
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        setIsAuthenticated(true)
-        setCurrentUser({
-          id: session.user.id,
-          email: session.user.email,
-          nombre: session.user.user_metadata?.nombre || session.user.email.split('@')[0].toUpperCase(),
-          rol: 'Administrador'
-        })
-      }
-    })
-
+    supabase.auth.getSession().then(({ data: { session } }) => aplicarSesion(session?.user || null))
     const {
       data: { subscription }
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) {
-        setIsAuthenticated(true)
-        setCurrentUser({
-          id: session.user.id,
-          email: session.user.email,
-          nombre: session.user.user_metadata?.nombre || session.user.email.split('@')[0].toUpperCase(),
-          rol: 'Administrador'
-        })
-      } else {
-        setIsAuthenticated(false)
-        setCurrentUser(null)
-      }
-    })
-
+    } = supabase.auth.onAuthStateChange((_event, session) => aplicarSesion(session?.user || null))
     return () => subscription.unsubscribe()
-  }, [])
-
-  const handleLogin = async (e) => {
-    e.preventDefault()
-    setAuthError('')
-    setIsAuthLoading(true)
-
-    try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: authEmail.trim(),
-        password: authPassword.trim()
-      })
-
-      if (error) {
-        setAuthError(error.message === 'Invalid login credentials' 
-          ? 'Credenciales incorrectas. Verifica tu email y contraseña.' 
-          : error.message)
-      } else if (data?.user) {
-        setIsAuthenticated(true)
-        setCurrentUser({
-          id: data.user.id,
-          email: data.user.email,
-          nombre: data.user.user_metadata?.nombre || data.user.email.split('@')[0].toUpperCase(),
-          rol: 'Administrador'
-        })
-      }
-    } catch (_err) {
-      setAuthError('Ocurrió un error al intentar iniciar sesión. Inténtalo de nuevo.')
-    } finally {
-      setIsAuthLoading(false)
-    }
-  }
+  }, [aplicarSesion])
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
@@ -3461,110 +3427,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
   const selectedEntityObj = entidadesCC.find((e) => e.nombre === selectedEntity)
 
   if (!isAuthenticated) {
-    return (
-      <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center p-4 relative overflow-hidden font-sans">
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-blue-600/15 rounded-full blur-3xl pointer-events-none"></div>
-        <div className="absolute bottom-1/4 right-1/3 w-80 h-80 bg-indigo-600/10 rounded-full blur-3xl pointer-events-none"></div>
-
-        <div className="w-full max-w-md relative z-10">
-          <div className="text-center mb-8">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-500 mx-auto flex items-center justify-center shadow-xl shadow-blue-600/30 mb-4 border border-blue-400/30">
-              <ShieldCheck className="w-8 h-8 text-white" />
-            </div>
-            <h1 className="text-2xl font-black tracking-tight text-white">Sistema de Gestión</h1>
-            <p className="text-sm text-slate-400 mt-1">Acceso Administrativo y Contabilidad</p>
-          </div>
-
-          <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-              <div>
-                <h2 className="text-base font-bold text-white">Iniciar Sesión</h2>
-                <p className="text-xs text-slate-400">Ingresa tus credenciales de acceso</p>
-              </div>
-              <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                Supabase Auth Ready
-              </span>
-            </div>
-
-            {authError && (
-              <div className="bg-rose-500/15 border border-rose-500/30 text-rose-300 px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 animate-in fade-in">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-                <span>{authError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-slate-300 block mb-1.5">
-                  Correo Electrónico
-                </label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
-                  <input
-                    type="email"
-                    required
-                    value={authEmail}
-                    onChange={(e) => setAuthEmail(e.target.value)}
-                    placeholder="admin@sistema.com"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition font-medium"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between items-center mb-1.5">
-                  <label className="text-xs font-semibold text-slate-300 block">
-                    Contraseña
-                  </label>
-                  <span className="text-[11px] text-blue-400 font-medium cursor-pointer hover:underline">
-                    Clave protegida
-                  </span>
-                </div>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
-                  <input
-                    type="password"
-                    required
-                    value={authPassword}
-                    onChange={(e) => setAuthPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition font-medium"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  disabled={isAuthLoading}
-                  className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-3 px-4 rounded-xl text-sm shadow-lg shadow-blue-600/30 transition flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {isAuthLoading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Verificando credenciales...</span>
-                    </>
-                  ) : (
-                    <>
-                      <LogIn className="w-4 h-4" />
-                      <span>Ingresar al Sistema</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-
-            <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 text-[11px] text-slate-400 flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-emerald-400 font-semibold">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                Autenticación Segura
-              </span>
-              <span className="font-mono text-slate-500">Supabase Auth</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    )
+    return <LoginPin supabase={supabase} />
   }
 
   // Helper para registrar un cheque recibido desde Caja Diaria en la Cartera de Cheques / Movimientos
@@ -3666,6 +3529,22 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
 
   return (
     <div className="flex h-screen print:h-auto print:min-h-0 print:overflow-visible print:block bg-slate-950 text-slate-100 overflow-hidden font-sans relative">
+      {pinModal && authUser && (
+        <CambiarPinModal
+          supabase={supabase}
+          user={authUser}
+          obligatorio={pinModal === 'obligatorio'}
+          onClose={(updatedUser) => {
+            if (updatedUser) {
+              setAuthUser(updatedUser)
+              setCurrentUser((cu) => (cu ? { ...cu, nombre: nombreDeUsuario(updatedUser) } : cu))
+            } else if (pinModal === 'obligatorio') {
+              sessionStorage.setItem('pin_mas_tarde', '1')
+            }
+            setPinModal(null)
+          }}
+        />
+      )}
       {/* MOBILE OVERLAY */}
       {isMobileSidebarOpen && (
         <div
@@ -3923,6 +3802,14 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
               )}
             </div>
 
+            <div className={`flex items-center gap-1.5 ${isSidebarCollapsed ? 'md:flex-col' : ''}`}>
+            <button
+              onClick={() => setPinModal('cambiar')}
+              title="Cambiar PIN"
+              className="p-1.5 rounded-lg bg-slate-800 hover:bg-blue-500/20 text-slate-400 hover:text-blue-400 border border-slate-700 hover:border-blue-500/30 transition cursor-pointer"
+            >
+              <KeyRound className="w-4 h-4" />
+            </button>
             <button
               onClick={handleLogout}
               title="Cerrar Sesión"
@@ -3930,6 +3817,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
             >
               <LogOut className="w-4 h-4" />
             </button>
+            </div>
           </div>
 
           {!isSidebarCollapsed && (
