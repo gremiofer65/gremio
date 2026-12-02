@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback, lazy, Suspense } from 'react'
 import initialData from './initialData.json'
 import { supabase } from './lib/supabaseClient'
+import { formatDateDMY, formatDateDMYOrEmpty } from './utils/fechas'
 import LibroIvaCompras from './components/LibroIvaCompras'
 import OrdenesPagoModal from './components/OrdenesPagoModal'
 import LoginPin, { CambiarPinModal, nombreDeUsuario, recordarUsuario } from './components/LoginPin'
@@ -124,18 +125,7 @@ const getTodayLocalDate = () => {
   return `${year}-${month}-${day}`
 }
 
-export const formatDateDMY = (dateStr) => {
-  if (!dateStr) return '-'
-  const str = String(dateStr).trim()
-  if (!str) return '-'
-  if (/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(str)) return str
-  const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)
-  if (isoMatch) {
-    const [, y, m, d] = isoMatch
-    return `${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}`
-  }
-  return str
-}
+export { formatDateDMY }
 
 // Categoría interna de la tabla 'maestros' donde se guardan los períodos contables cerrados (compartidos entre PCs)
 const PERIODO_CERRADO_CATEGORIA = '__PERIODO_CERRADO__'
@@ -2073,7 +2063,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
 
     const headers = ['Fecha', 'Comprobante', 'Tipo de Asiento', 'Detalle / Concepto', 'Referencia', 'Debito (+)', 'Credito (-)', 'Saldo Acumulado']
     const rows = extractoCuenta.movimientos.map((r) => [
-      `"${r.fecha}"`,
+      `"${formatDateDMYOrEmpty(r.fecha)}"`,
       `"${r.comprobante}"`,
       `"${r.tipoComprobante}"`,
       `"${(r.detalle || '').replace(/"/g, '""')}"`,
@@ -3144,7 +3134,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
     // Validar duplicados si se detecta coincidencia exacta
     if (duplicateVoucher && duplicateVoucher.matchType === 'EXACT') {
       const proceed = window.confirm(
-        `⚠️ COMPROBANTE YA EXISTE:\n\nYa existe un comprobante con el Nº "${formData.facturaNro}" registrado para "${formData.empresaConcepto}".\n\nFecha registrada: ${duplicateVoucher.fecha}\nDetalle: ${duplicateVoucher.detalle || '-'}\nImporte: ${fmtMoney(duplicateVoucher.pagosS || duplicateVoucher.netoPagadoMed || duplicateVoucher.total)}\n\n¿Deseas guardarlo como duplicado de todas formas?`
+        `⚠️ COMPROBANTE YA EXISTE:\n\nYa existe un comprobante con el Nº "${formData.facturaNro}" registrado para "${formData.empresaConcepto}".\n\nFecha registrada: ${formatDateDMY(duplicateVoucher.fecha)}\nDetalle: ${duplicateVoucher.detalle || '-'}\nImporte: ${fmtMoney(duplicateVoucher.pagosS || duplicateVoucher.netoPagadoMed || duplicateVoucher.total)}\n\n¿Deseas guardarlo como duplicado de todas formas?`
       )
       if (!proceed) return
     }
@@ -3184,7 +3174,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
         partesCheque.push(`Bco: ${formData.chequeBanco}`)
       }
       if (formData.chequeFechaCobro) {
-        partesCheque.push(`Cobro: ${formData.chequeFechaCobro}`)
+        partesCheque.push(`Cobro: ${formatDateDMY(formData.chequeFechaCobro)}`)
       }
       if (formData.chequeTipo === 'TERCERO') {
         if (formData.chequeEmisor) partesCheque.push(`Librador: ${formData.chequeEmisor}`)
@@ -3439,11 +3429,11 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
       facturaNro: chequeData.facturaNro || (chequeData.numero ? `CHQ-${chequeData.numero}` : ''),
       rubro: 'INGRESOS',
       empresaConcepto: chequeData.emisor || chequeData.concepto || 'Ingreso con Cheque (Caja Diaria)',
-      detalle: chequeData.detalle || `Cheque recibido en Caja Diaria - ${chequeData.fecha}`,
+      detalle: chequeData.detalle || `Cheque recibido en Caja Diaria - ${formatDateDMY(chequeData.fecha)}`,
       detalleExtenso: chequeData.observaciones || '',
       realizadoEn: 'Caja Diaria Secretaría',
       fechaPago: null, // Activo en Cartera (no cobrado/depositado aún)
-      chequeOperacion: chequeData.chequeOperacion || `${chequeData.formato === 'ECHEQ' ? 'E-Cheq' : 'Cheque'} de Tercero en Cartera - N° ${chequeData.numero || ''} (${chequeData.banco || ''}) | Cobro: ${chequeData.fechaCobro || chequeData.fecha} | Librador: ${chequeData.emisor || ''}`,
+      chequeOperacion: chequeData.chequeOperacion || `${chequeData.formato === 'ECHEQ' ? 'E-Cheq' : 'Cheque'} de Tercero en Cartera - N° ${chequeData.numero || ''} (${chequeData.banco || ''}) | Cobro: ${formatDateDMY(chequeData.fechaCobro || chequeData.fecha)} | Librador: ${chequeData.emisor || ''}`,
       mesPeriodo: selectedMes,
       total: Number(chequeData.monto || 0),
       ingresosS: Number(chequeData.monto || 0),
@@ -3491,7 +3481,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
   // Helper para bajar / depositar un cheque de cartera desde Caja Diaria
   const handleDepositarChequeDesdeCaja = async (chequeId, fechaDeposito, bancoDestino = 'Cta. Bco.') => {
     const cheque = movimientos.find((m) => m.id === chequeId)
-    const nuevoDetalle = `${cheque?.detalle || ''} [Depositado el ${fechaDeposito} en ${bancoDestino}]`.trim()
+    const nuevoDetalle = `${cheque?.detalle || ''} [Depositado el ${formatDateDMY(fechaDeposito)} en ${bancoDestino}]`.trim()
 
     setMovimientos((prev) =>
       prev.map((m) => {
@@ -4583,7 +4573,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                               title={row.faltaImputar ? '⏳ Comprobante sin pago imputado. Haz clic para imputar pago o registrar comprobante.' : 'Haz clic para modificar, anular o ver detalles de este movimiento'}
                             >
                               <td className="py-3 px-4 text-slate-300 print:text-slate-900 print:py-1.5 print:px-2 whitespace-nowrap group-hover:text-blue-300 transition">
-                                {row.fecha}
+                                {formatDateDMY(row.fecha)}
                               </td>
                               <td className="py-3 px-3 font-mono text-slate-300 print:text-slate-900 font-semibold print:py-1.5 print:px-2 whitespace-nowrap group-hover:text-blue-200">
                                 {row.comprobante}
@@ -4937,7 +4927,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                               className="hover:bg-blue-600/10 active:bg-blue-600/20 transition cursor-pointer group"
                               title="Haz clic para modificar, registrar pago, anular o eliminar este movimiento"
                             >
-                              <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap group-hover:text-blue-300">{m.fecha}</td>
+                              <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap group-hover:text-blue-300">{formatDateDMY(m.fecha)}</td>
                               <td className="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">
                                 {m.facturaNro || '-'}
                               </td>
@@ -4982,7 +4972,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                               <td className="py-2.5 px-3 text-slate-400 max-w-[160px] truncate">
                                 {m.fechaPago ? (
                                   <div>
-                                    <div className="text-slate-300">{m.fechaPago}</div>
+                                    <div className="text-slate-300">{formatDateDMY(m.fechaPago)}</div>
                                     <span className="text-[10px] text-slate-500 block">{m.chequeOperacion || ''}</span>
                                   </div>
                                 ) : (
@@ -5408,7 +5398,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                           className="hover:bg-blue-600/10 active:bg-blue-600/20 transition cursor-pointer group"
                           title="Haz clic para modificar, registrar pago, anular o eliminar este movimiento"
                         >
-                          <td className="py-3 px-4 text-slate-300 whitespace-nowrap group-hover:text-blue-300 transition">{m.fecha}</td>
+                          <td className="py-3 px-4 text-slate-300 whitespace-nowrap group-hover:text-blue-300 transition">{formatDateDMY(m.fecha)}</td>
                           <td className="py-3 px-4 font-mono text-slate-400 whitespace-nowrap">{m.facturaNro || '-'}</td>
                           <td className="py-3 px-4 text-white font-bold whitespace-nowrap">{m.empresaConcepto}</td>
                           <td className="py-3 px-4 text-slate-400 max-w-[180px] truncate">{m.detalle || '-'}</td>
@@ -5445,7 +5435,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                           </td>
                           <td className="py-3 px-4 text-slate-400 whitespace-nowrap">
                             {m.fechaPago ? (
-                              <span>{m.fechaPago} ({m.chequeOperacion || 'OP-TRANSF'})</span>
+                              <span>{formatDateDMY(m.fechaPago)} ({m.chequeOperacion || 'OP-TRANSF'})</span>
                             ) : (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
                                 <AlertCircle className="w-3 h-3 text-amber-400" />
@@ -6436,7 +6426,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                             : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
                         }`}
                       >
-                        {formData.fechaPago ? `✓ Pagado (${formData.fechaPago})` : '⏳ Pendiente de Pago'}
+                        {formData.fechaPago ? `✓ Pagado (${formatDateDMY(formData.fechaPago)})` : '⏳ Pendiente de Pago'}
                       </span>
                     )}
                   </div>
@@ -6875,7 +6865,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                     <div>
                       <span className="text-[10px] text-slate-500 block font-medium">Fecha / Concepto:</span>
                       <span className="text-slate-300 block truncate">
-                        {duplicateVoucher.fecha} {duplicateVoucher.detalle ? `(${duplicateVoucher.detalle})` : ''}
+                        {formatDateDMY(duplicateVoucher.fecha)} {duplicateVoucher.detalle ? `(${duplicateVoucher.detalle})` : ''}
                       </span>
                     </div>
                     <div>
@@ -7815,7 +7805,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                     </span>
                     {formData.fechaPago ? (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                        {formData.fechaPago === getTodayLocalDate() ? '✓ Pagado Hoy' : `✓ Pagado (${formData.fechaPago})`}
+                        {formData.fechaPago === getTodayLocalDate() ? '✓ Pagado Hoy' : `✓ Pagado (${formatDateDMY(formData.fechaPago)})`}
                       </span>
                     ) : (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30">

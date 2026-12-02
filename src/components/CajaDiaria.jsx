@@ -1,3 +1,4 @@
+import { formatDateDMY, formatDateDMYOrEmpty } from '../utils/fechas'
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import * as XLSX from 'xlsx'
 import {
@@ -27,19 +28,6 @@ import {
   Lock,
   Unlock
 } from 'lucide-react'
-
-const formatDateDMY = (dateStr) => {
-  if (!dateStr) return '-'
-  const str = String(dateStr).trim()
-  if (!str) return '-'
-  if (/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(str)) return str
-  const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)
-  if (isoMatch) {
-    const [, y, m, d] = isoMatch
-    return `${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}`
-  }
-  return str
-}
 
 // Listas base de respaldo si Tablas Maestras estuviera vacía
 export const CONCEPTOS_INGRESOS_FALLBACK = [
@@ -1003,7 +991,7 @@ export default function CajaDiaria({
     })
 
     if (matched.length === 0) {
-      alert(`No se encontraron movimientos registrados en el Libro Diario con Fecha de Pago/Ref para la fecha ${selectedDate}.`)
+      alert(`No se encontraron movimientos registrados en el Libro Diario con Fecha de Pago/Ref para la fecha ${formatDateDMY(selectedDate)}.`)
       return
     }
 
@@ -1093,7 +1081,7 @@ export default function CajaDiaria({
     wsData.push([])
     wsData.push(['', '', 'SALDO INICIAL DE CAJA', '', '', totals.saldoInicialEf, '', '', '', '', '', '', '', ''])
     wsData.push([])
-    wsData.push(['', '', '', '', '', '', '.', 'Fecha', selectedDate, '', '', '', '', ''])
+    wsData.push(['', '', '', '', '', '', '.', 'Fecha', formatDateDMY(selectedDate), '', '', '', '', ''])
     wsData.push([])
     wsData.push(['INGRESOS', '', 'EFECTIVO', '', 'TRANSF/CHEQUES', '', 'EGRESOS', '', '', 'EFECTIVO', '', 'TRANSF/CHEQUES', '', ''])
 
@@ -1190,7 +1178,7 @@ export default function CajaDiaria({
     ]
 
     XLSX.utils.book_append_sheet(wb, ws, 'Caja Diaria')
-    XLSX.writeFile(wb, `Caja_Diaria_${selectedDate}.xlsx`)
+    XLSX.writeFile(wb, `Caja_Diaria_${formatDateDMY(selectedDate).replace(/\//g, '-')}.xlsx`)
     showToast('Planilla Excel descargada exitosamente.')
   }
 
@@ -1359,7 +1347,7 @@ export default function CajaDiaria({
             <p className="text-xs text-gray-700">Gremio / Institución - Control de Arqueo y Movimientos</p>
           </div>
           <div className="text-right">
-            <p className="text-sm font-bold">Fecha: {selectedDate}</p>
+            <p className="text-sm font-bold">Fecha: {formatDateDMY(selectedDate)}</p>
             <p className="text-xs text-gray-700">Responsable: {currentCaja.responsable || 'Secretaría'}</p>
           </div>
         </div>
@@ -2218,7 +2206,7 @@ export default function CajaDiaria({
 
             <div className="p-5 space-y-4 max-h-[78vh] overflow-y-auto custom-scrollbar">
               <p className="text-xs text-slate-300">
-                Selecciona el cheque en cartera que vas a depositar en el banco hoy ({selectedDate}). Al confirmar, se registrará en la <strong>Caja Diaria</strong> y se <strong>bajará de la Cartera de Cheques</strong> (marcado como Cobrado / Depositado).
+                Selecciona el cheque en cartera que vas a depositar en el banco hoy ({formatDateDMY(selectedDate)}). Al confirmar, se registrará en la <strong>Caja Diaria</strong> y se <strong>bajará de la Cartera de Cheques</strong> (marcado como Cobrado / Depositado).
               </p>
 
               {/* Selector de Cuenta Bancaria Destino */}

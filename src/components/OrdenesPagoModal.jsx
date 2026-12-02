@@ -1,3 +1,4 @@
+import { formatDateDMY, formatDateDMYOrEmpty } from '../utils/fechas'
 import React, { useState, useMemo } from 'react'
 import {
   FileText,
@@ -343,7 +344,7 @@ export default function OrdenesPagoModal({
                           onChange={() => {}}
                           className="w-4 h-4 rounded text-blue-600 focus:ring-0 cursor-pointer"
                         />
-                        <span className="font-mono text-slate-400">{m.fecha}</span>
+                        <span className="font-mono text-slate-400">{formatDateDMY(m.fecha)}</span>
                         <span className="font-mono text-white font-bold">{m.facturaNro || 'S/N'}</span>
                         <span className="text-slate-400 truncate max-w-[200px]">{m.detalle || m.rubro}</span>
                       </div>
@@ -605,7 +606,7 @@ export default function OrdenesPagoModal({
               </div>
               <div className="text-right font-mono">
                 <p className="text-base font-black text-blue-900">{opNumero}</p>
-                <p className="text-xs font-semibold text-slate-700">Fecha: {opFecha}</p>
+                <p className="text-xs font-semibold text-slate-700">Fecha: {formatDateDMY(opFecha)}</p>
                 <p className="text-[11px] text-slate-500">Período: {selectedMes}</p>
               </div>
             </div>
@@ -641,7 +642,7 @@ export default function OrdenesPagoModal({
                     .filter((m) => selectedMovIds.includes(m.id))
                     .map((m) => (
                       <tr key={m.id}>
-                        <td className="py-1 font-mono">{m.fecha}</td>
+                        <td className="py-1 font-mono">{formatDateDMY(m.fecha)}</td>
                         <td className="py-1 font-mono font-bold">{m.facturaNro || '-'}</td>
                         <td className="py-1 text-slate-700">{m.detalle || m.rubro}</td>
                         <td className="py-1 text-right font-mono font-bold">
@@ -688,7 +689,7 @@ export default function OrdenesPagoModal({
               )}
               {pagosCheque.monto > 0 && (
                 <p className="font-mono text-slate-800">
-                  • <strong>{pagosCheque.formato === 'ECHEQ' ? 'E-Cheq' : 'Cheque Físico'}:</strong> {fmtMoney(pagosCheque.monto)} (Nº {pagosCheque.numero || 'S/N'} - Cobro: {pagosCheque.fechaCobro})
+                  • <strong>{pagosCheque.formato === 'ECHEQ' ? 'E-Cheq' : 'Cheque Físico'}:</strong> {fmtMoney(pagosCheque.monto)} (Nº {pagosCheque.numero || 'S/N'} - Cobro: {formatDateDMY(pagosCheque.fechaCobro)})
                 </p>
               )}
             </div>

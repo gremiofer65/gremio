@@ -1,3 +1,4 @@
+import { formatDateDMY, formatDateDMYOrEmpty } from '../utils/fechas'
 import React, { useState, useMemo } from 'react'
 import {
   FileSpreadsheet,
@@ -130,7 +131,7 @@ export default function LibroIvaCompras({
     ]
 
     const rows = compras.map((c) => [
-      `"${c.fecha || ''}"`,
+      `"${formatDateDMYOrEmpty(c.fecha)}"`,
       `"${c.tipo}"`,
       `"${c.facturaNro || ''}"`,
       `"${(c.empresaConcepto || '').replace(/"/g, '""')}"`,
@@ -143,7 +144,7 @@ export default function LibroIvaCompras({
       c.percepciones.toFixed(2),
       c.totalComprobante.toFixed(2),
       `"${c.fechaPago ? 'Pagado' : 'Pendiente'}"`,
-      `"${c.fechaPago || ''}"`
+      `"${formatDateDMYOrEmpty(c.fechaPago)}"`
     ])
 
     // Agregar fila de totales
@@ -334,7 +335,7 @@ export default function LibroIvaCompras({
             <tbody className="divide-y divide-slate-800/60 font-medium">
               {compras.map((c) => (
                 <tr key={c.id} className="hover:bg-slate-800/40 transition">
-                  <td className="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">{c.fecha}</td>
+                  <td className="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">{formatDateDMY(c.fecha)}</td>
                   <td className="py-2.5 px-2.5 whitespace-nowrap">
                     <span
                       className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${

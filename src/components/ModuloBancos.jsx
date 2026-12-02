@@ -1,3 +1,4 @@
+import { formatDateDMY, formatDateDMYOrEmpty } from '../utils/fechas'
 import React, { useState, useMemo, useRef } from 'react'
 import {
   Landmark,
@@ -520,7 +521,7 @@ Ok`
     ]
 
     const rows = movimientosBancarios.map((m) => [
-      `"${m.fecha || ''}"`,
+      `"${formatDateDMYOrEmpty(m.fecha)}"`,
       `"${selectedCuenta}"`,
       `"${(m.empresaConcepto || '').replace(/"/g, '""')}"`,
       `"${(m.detalle || '').replace(/"/g, '""')}"`,
@@ -1666,7 +1667,7 @@ Ok`
                           className="w-4 h-4 rounded border-slate-700 bg-slate-950 text-emerald-500 focus:ring-0 cursor-pointer accent-emerald-500"
                         />
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">{m.fecha}</td>
+                      <td className="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">{formatDateDMY(m.fecha)}</td>
                       <td className="py-2.5 px-3 font-bold text-white max-w-[200px] truncate">
                         {m.empresaConcepto || 'Varios'}
                       </td>
