@@ -7,7 +7,7 @@
 import ExcelJS from 'exceljs'
 import { CUENTAS_LIBRO_DIARIO, CONCEPTOS_EXCLUIDOS_LIBRO } from '../config/cuentasLibroDiario'
 
-export const FILAS_POR_HOJA = 56
+export const FILAS_POR_HOJA = 60
 
 const normalizar = (t) =>
   String(t || '')
@@ -223,24 +223,38 @@ const bordesFila = (row, encabezado = false) => {
   row.getCell(3).numFmt = FMT_PESOS
 }
 
-// hojas: [{ numero, asientos }] -> descarga un .xlsx con una hoja impresa por cada una
+// hojas: [{ numero, asientos }] -> descarga un .xlsx.
+// Cada hoja del libro va en su propia pestaña, ajustada a UNA página: así ningún asiento queda
+// cortado entre dos páginas, sin importar la impresora o el papel.
+// Si una hoja tiene más renglones de los que entran (pasa con hojas viejas del historial),
+// se reparte en varias páginas sin partir ningún asiento.
 export async function generarExcelLibro(hojas, nombreArchivo) {
   const wb = new ExcelJS.Workbook()
-  const ws = wb.addWorksheet('Libro Diario', {
-    pageSetup: {
-      paperSize: 5, // Oficio / Legal
-      orientation: 'portrait',
-      fitToPage: false,
-      scale: 100,
-      margins: { left: 0.25, right: 0.25, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 }
-    }
-  })
-  ws.columns = [{ width: 37.86 }, { width: 15.71 }, { width: 15.71 }, { width: 21.43 }]
 
-  let r = 0
-  hojas.forEach((hoja, idx) => {
+  const paginas = []
+  for (const hoja of hojas) {
+    const partes = paginar(hoja.asientos)
+    partes.forEach((parte, i) =>
+      paginas.push({ nombre: partes.length > 1 ? `Hoja ${hoja.numero}-${i + 1}` : `Hoja ${hoja.numero}`, asientos: parte.asientos })
+    )
+  }
+
+  paginas.forEach((hoja) => {
+    const ws = wb.addWorksheet(hoja.nombre, {
+      pageSetup: {
+        paperSize: 5, // Oficio / Legal
+        orientation: 'portrait',
+        fitToPage: true,
+        fitToWidth: 1,
+        fitToHeight: 1,
+        horizontalCentered: true,
+        margins: { left: 0.25, right: 0.25, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 }
+      }
+    })
+    ws.columns = [{ width: 37.86 }, { width: 15.71 }, { width: 15.71 }, { width: 21.43 }]
+
     // Encabezado de la hoja
-    r += 1
+    let r = 1
     const enc = ws.getRow(r)
     enc.values = ['', 'Debe', 'Haber', 'Observaciones']
     bordesFila(enc, true)
@@ -296,8 +310,7 @@ export async function generarExcelLibro(hojas, nombreArchivo) {
       r += 1
       bordesFila(ws.getRow(r))
     }
-    // Salto de página al final de cada hoja
-    if (idx < hojas.length - 1) ws.getRow(r).addPageBreak()
+    ws.pageSetup.printArea = `A1:D${r}`
   })
 
   const buffer = await wb.xlsx.writeBuffer()
