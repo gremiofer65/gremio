@@ -1589,6 +1589,11 @@ ${nuevos.join(', ')}`)) return
       return copy
     })
 
+    // Se guarda en la base solo cuando el CUIT está completo (11 números) o se borró del todo.
+    // Antes se guardaba en cada tecla y quedaban CUIT a medio escribir y registros repetidos.
+    const digitos = trimmedCuit.replace(/\D/g, '')
+    if (trimmedCuit && digitos.length !== 11) return
+
     try {
       await saveCuitRecord(trimmedEntity, trimmedCuit)
     } catch (err) {
