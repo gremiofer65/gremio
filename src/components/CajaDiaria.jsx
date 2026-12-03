@@ -936,7 +936,21 @@ export default function CajaDiaria({
     const chqNro = chq.chequeRef || `Cheque ${chq.entidad}`
     const importe = Number(chq.importe || 0)
 
-    // 1. Registrar el movimiento bancario en la Caja Diaria del día seleccionado
+    // 1. Bajar el cheque de la cartera (marcarlo como Depositado) y confirmar que quedó guardado
+    if (onDepositarCheque && chq.id) {
+      let ok = false
+      try {
+        ok = (await onDepositarCheque(chq.id, selectedDate, depositoBancoDestino)) !== false
+      } catch (err) {
+        console.error('Error bajando cheque de cartera:', err)
+      }
+      if (!ok) {
+        showToast('⚠️ El depósito NO se registró: el cheque sigue en cartera. Vuelva a intentarlo.')
+        return
+      }
+    }
+
+    // 2. Registrar el movimiento bancario en la Caja Diaria del día seleccionado
     const newBankMov = {
       id: `dep-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
       tipo: 'ingreso',
@@ -951,15 +965,6 @@ export default function CajaDiaria({
 
     const currentMovs = currentCaja.movimientos || []
     updateCurrentCaja('movimientos', [...currentMovs, newBankMov])
-
-    // 2. Bajar el cheque de la cartera de cheques (marcarlo como Cobrado / Depositado)
-    if (onDepositarCheque && chq.id) {
-      try {
-        await onDepositarCheque(chq.id, selectedDate, depositoBancoDestino)
-      } catch (err) {
-        console.error('Error bajando cheque de cartera:', err)
-      }
-    }
 
     setIsDepositarModalOpen(false)
     setSelectedChequeToDeposit(null)

@@ -3654,44 +3654,78 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
     return newMov
   }
 
-  // Helper para bajar / depositar un cheque de cartera desde Caja Diaria
+  // Helper para bajar / depositar un cheque de cartera desde Caja Diaria.
+  // Devuelve true solo si quedó guardado en la base (si no, la Caja no registra el depósito).
   const handleDepositarChequeDesdeCaja = async (chequeId, fechaDeposito, bancoDestino = 'Cta. Bco.') => {
     const cheque = movimientos.find((m) => m.id === chequeId)
-    const nuevoDetalle = `${cheque?.detalle || ''} [Depositado el ${formatDateDMY(fechaDeposito)} en ${bancoDestino}]`.trim()
-
-    setMovimientos((prev) =>
-      prev.map((m) => {
-        if (m.id === chequeId) {
-          return {
-            ...m,
-            fechaPago: fechaDeposito,
-            detalle: nuevoDetalle
-          }
-        }
-        return m
-      })
-    )
+    const notaDeposito = `[Depositado el ${formatDateDMY(fechaDeposito)} en ${bancoDestino}]`
 
     // Un id que no es UUID significa que el cheque todavía no se guardó en la base
     if (!UUID_REGEX.test(String(chequeId))) {
       alert('⚠️ Este cheque todavía no está guardado en la base de datos (id provisorio). Recargue la página y vuelva a intentarlo.')
-      return
+      return false
     }
 
-    try {
-      if (supabase) {
-        const { error } = await supabase
-          .from('movimientos')
-          .update({
-            fecha_pago: fechaDeposito,
-            detalle: nuevoDetalle // antes la nota de depósito solo quedaba en pantalla
-          })
-          .eq('id', chequeId)
-        reportDbError('registrar el depósito del cheque', error)
-      }
-    } catch (err) {
-      reportDbError('registrar el depósito del cheque', err)
+    // Mismo cheque cargado más de una vez (mismo número e importe, sin cobrar): se bajan todos juntos
+    const numero = String(cheque?.facturaNro || '').trim().toUpperCase()
+    const importe = Number(cheque?.ingresosS || cheque?.total || cheque?.pagosS || 0)
+    const duplicados = numero
+      ? movimientos.filter(
+          (m) =>
+            m.id !== chequeId &&
+            !m.fechaPago &&
+            UUID_REGEX.test(String(m.id)) &&
+            String(m.facturaNro || '').trim().toUpperCase() === numero &&
+            Number(m.ingresosS || m.total || m.pagosS || 0) === importe
+        )
+      : []
+    let ids = [chequeId]
+    if (
+      duplicados.length &&
+      window.confirm(
+        `El cheque ${cheque.facturaNro} está cargado ${duplicados.length + 1} veces en el sistema (mismo número e importe).
+
+` +
+          '¿Marcar todas las copias como depositadas, para que no siga figurando en cartera?'
+      )
+    ) {
+      ids = [chequeId, ...duplicados.map((m) => m.id)]
     }
+
+    // Reflejar en pantalla solo lo que realmente quedó guardado
+    const actualizados = {}
+    const aplicarEnPantalla = () => {
+      if (!Object.keys(actualizados).length) return
+      setMovimientos((prev) => prev.map((m) => (actualizados[m.id] ? { ...m, fechaPago: fechaDeposito, detalle: actualizados[m.id] } : m)))
+    }
+    if (!supabase) return false
+    for (const id of ids) {
+      const mov = movimientos.find((m) => m.id === id)
+      const detalle = `${mov?.detalle || ''} ${notaDeposito}`.trim()
+      try {
+        const { data, error } = await supabase
+          .from('movimientos')
+          .update({ fecha_pago: fechaDeposito, detalle })
+          .eq('id', id)
+          .select('id')
+        if (reportDbError('registrar el depósito del cheque', error)) {
+          aplicarEnPantalla()
+          return !!actualizados[chequeId]
+        }
+        if (!data || data.length === 0) {
+          alert('⚠️ No se encontró el cheque en la base de datos (puede haber sido borrado o modificado desde otra PC). Recargue la página y vuelva a intentarlo.')
+          aplicarEnPantalla()
+          return !!actualizados[chequeId]
+        }
+        actualizados[id] = detalle
+      } catch (err) {
+        reportDbError('registrar el depósito del cheque', err)
+        aplicarEnPantalla()
+        return !!actualizados[chequeId]
+      }
+    }
+    aplicarEnPantalla()
+    return true
   }
 
   return (
