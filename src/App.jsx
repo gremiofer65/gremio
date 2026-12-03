@@ -2521,7 +2521,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
           String(t || '')
             .toLowerCase()
             .normalize('NFD')
-            .replace(/[̀-ͯ]/g, '')
+            .replace(/[\u0300-\u036f]/g, '')
             .replace(/&/g, ' y ')
         const texto = normalizar(
           [item.entidad, item.chequeRef, item.movimiento.detalle, item.movimiento.facturaNro, item.movimiento.observaciones, item.importe].join(' ')
