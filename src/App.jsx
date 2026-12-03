@@ -2516,11 +2516,18 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
   const filteredCheques = useMemo(() => {
     return chequeAlerts.all.filter((item) => {
       if (chequeSearchTerm) {
-        const term = chequeSearchTerm.toLowerCase()
-        const matchEnt = item.entidad.toLowerCase().includes(term)
-        const matchRef = item.chequeRef.toLowerCase().includes(term)
-        const matchDet = (item.movimiento.detalle || '').toLowerCase().includes(term)
-        if (!matchEnt && !matchRef && !matchDet) return false
+        // Búsqueda flexible: sin importar mayúsculas, acentos, "&" o "y", ni el orden de las palabras
+        const normalizar = (t) =>
+          String(t || '')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[̀-ͯ]/g, '')
+            .replace(/&/g, ' y ')
+        const texto = normalizar(
+          [item.entidad, item.chequeRef, item.movimiento.detalle, item.movimiento.facturaNro, item.movimiento.observaciones, item.importe].join(' ')
+        )
+        const palabras = normalizar(chequeSearchTerm).split(/[\s.,]+/).filter((w) => w && w !== 'y')
+        if (!palabras.every((w) => texto.includes(w))) return false
       }
 
       if (chequeFilterTipo !== 'TODOS') {
