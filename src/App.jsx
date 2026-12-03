@@ -3032,12 +3032,25 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
       if (numMatch) parsedChequeNumero = numMatch[1]
       
       // Intentar extraer banco "Bco..." o "Banco..."
-      const bcoMatch = rawRef.match(/(?:Banco|Bco\.?)\s+([A-Za-z0-9\s]+?)(?:\s*-\s*|\s*\||\s*\(|$)/i)
+      // Banco: "Bco: Provincia Bs As" (formato que guarda el sistema) o "Banco Nación - ..."
+      const bcoMatch =
+        rawRef.match(/(?:Banco|Bco\.?)\s*:\s*([^|(]+?)\s*(?:\||\(|$)/i) ||
+        rawRef.match(/(?:Banco|Bco\.?)\s+([A-Za-z0-9\s]+?)(?:\s*-\s*|\s*\||\s*\(|$)/i)
       if (bcoMatch) parsedChequeBanco = bcoMatch[1].trim()
-      
-      // Intentar extraer cobro
+
+      // Librador / emisor y CUIT (antes no se leían y se perdían al volver a guardar)
+      const libradorMatch = rawRef.match(/(?:Librador|Emisor)\s*:\s*([^|]+?)\s*(?:\||$)/i)
+      if (libradorMatch) parsedChequeEmisor = libradorMatch[1].trim()
+      const cuitMatch = rawRef.match(/CUIT\s*:\s*([0-9-]+)/i)
+      if (cuitMatch) parsedChequeCuit = cuitMatch[1].trim()
+
+      // Fecha de cobro: el campo de fecha necesita AAAA-MM-DD (se guarda como dd/mm/aaaa)
       const cobroMatch = rawRef.match(/Cobro:?\s*([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}\/[0-9]{2}\/[0-9]{4})/i)
-      if (cobroMatch) parsedChequeFechaCobro = cobroMatch[1].trim()
+      if (cobroMatch) {
+        const f = cobroMatch[1].trim()
+        const dmy = f.match(/^([0-9]{2})\/([0-9]{2})\/([0-9]{4})$/)
+        parsedChequeFechaCobro = dmy ? `${dmy[3]}-${dmy[2]}-${dmy[1]}` : f
+      }
     } else if (upperRef.includes('EFECTIVO')) {
       parsedMedioPago = 'EFECTIVO'
     } else if (upperRef.includes('DEBITO') || upperRef.includes('DÉBITO') || upperRef.includes('TARJETA')) {
@@ -3361,9 +3374,12 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
       
       computedChequeRef = partesCheque.join(' | ')
     } else if (formData.medioPagoTipo === 'EFECTIVO') {
-      computedChequeRef = formData.chequeOperacion ? `Efectivo - ${formData.chequeOperacion}` : 'Efectivo'
+      // Sin repetir el prefijo en cada guardado ("Efectivo - Efectivo - ...")
+      const ref = String(formData.chequeOperacion || '').replace(/^(?:\s*(?:Efectivo|D[ée]bito)\s*-\s*)+/i, '').trim()
+      computedChequeRef = ref && ref !== 'Efectivo' ? `Efectivo - ${ref}` : 'Efectivo'
     } else if (formData.medioPagoTipo === 'DEBITO') {
-      computedChequeRef = formData.chequeOperacion ? `Débito - ${formData.chequeOperacion}` : 'Débito / Tarjeta'
+      const ref = String(formData.chequeOperacion || '').replace(/^(?:\s*(?:Efectivo|D[ée]bito)\s*-\s*)+/i, '').trim()
+      computedChequeRef = ref && ref !== 'Débito / Tarjeta' ? `Débito - ${ref}` : 'Débito / Tarjeta'
     }
 
     // Verificar el período REAL del comprobante (no solo el que se está viendo en pantalla).
