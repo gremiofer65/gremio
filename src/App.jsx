@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useCallback, lazy, Suspense } from
 import initialData from './initialData.json'
 import { supabase } from './lib/supabaseClient'
 import { formatDateDMY, formatDateDMYOrEmpty } from './utils/fechas'
+import { formatearCuit } from './utils/cuit'
 import LibroIvaCompras from './components/LibroIvaCompras'
 import OrdenesPagoModal from './components/OrdenesPagoModal'
 import LoginPin, { CambiarPinModal, nombreDeUsuario, recordarUsuario } from './components/LoginPin'
@@ -5806,7 +5807,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                         type="text"
                         placeholder="CUIT / CUIL (ej: 30-71182196-8)..."
                         value={newItemCuit}
-                        onChange={(e) => setNewItemCuit(e.target.value)}
+                        onChange={(e) => setNewItemCuit(formatearCuit(e.target.value))}
                         className="w-full sm:w-48 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 sm:py-2.5 text-xs font-mono text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500"
                       />
                     )}
@@ -5975,7 +5976,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                                     placeholder="CUIT / CUIL..."
                                     value={editingItem.newCuit || ''}
                                     onChange={(e) =>
-                                      setEditingItem({ ...editingItem, newCuit: e.target.value })
+                                      setEditingItem({ ...editingItem, newCuit: formatearCuit(e.target.value) })
                                     }
                                     onKeyDown={(e) => {
                                       if (e.key === 'Enter') handleSaveEdit()
@@ -6877,7 +6878,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                               type="text"
                               placeholder="Ej: 20-17467749-3 (Escribe para guardar CUIT)"
                               value={maestrosCuit[formData.empresaConcepto] || ''}
-                              onChange={(e) => handleUpdateEntityCuit(formData.empresaConcepto, e.target.value, 'medicos')}
+                              onChange={(e) => handleUpdateEntityCuit(formData.empresaConcepto, formatearCuit(e.target.value), 'medicos')}
                               className="bg-slate-900 border border-slate-700/80 rounded px-2 py-0.5 text-xs font-mono font-bold text-cyan-300 placeholder-slate-500 focus:outline-none focus:border-cyan-400 flex-1 min-w-[130px]"
                             />
                           </div>
@@ -7062,7 +7063,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                               onChange={(e) =>
                                 handleUpdateEntityCuit(
                                   formData.empresaConcepto,
-                                  e.target.value,
+                                  formatearCuit(e.target.value),
                                   formData.rubro === 'EMPLEADOS' ? 'empleados' : formData.rubro === 'IMPUESTO' || formData.rubro === 'SEGUROS' ? 'impuestos' : 'proveedores'
                                 )
                               }
@@ -8536,7 +8537,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                             type="text"
                             placeholder="Ej: 30-71234567-9"
                             value={formData.chequeCuit}
-                            onChange={(e) => handleInputChange('chequeCuit', e.target.value)}
+                            onChange={(e) => handleInputChange('chequeCuit', formatearCuit(e.target.value))}
                             className="w-full bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-blue-500"
                           />
                         </div>
