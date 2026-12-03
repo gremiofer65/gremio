@@ -3790,11 +3790,11 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
       <aside
         className={`fixed inset-y-0 left-0 z-50 ${
           isSidebarCollapsed ? 'w-72 md:w-20' : 'w-72 md:w-64'
-        } bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0 transform transition-all duration-200 ease-in-out md:static md:translate-x-0 print:hidden ${
+        } bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0 overflow-hidden transform transition-all duration-200 ease-in-out md:static md:translate-x-0 print:hidden ${
           isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex flex-col min-h-0">
+        <div className="flex flex-col min-h-0 flex-1">
           {/* Logo / Header */}
           <div className="p-3.5 md:p-4 border-b border-slate-800 flex items-center justify-between gap-2">
             <div className={`flex items-center gap-2.5 min-w-0 ${isSidebarCollapsed ? 'md:justify-center md:w-full' : ''}`}>
@@ -3837,7 +3837,8 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
           </div>
 
           {/* Navigation Links */}
-          <nav className={`px-2 md:px-3 space-y-1.5 mt-3 ${isSidebarCollapsed ? 'md:px-2' : ''}`}>
+          {/* Menú con scroll propio: si no entra en la pantalla, se desplaza sin tapar los últimos ítems */}
+          <nav className={`flex-1 min-h-0 overflow-y-auto px-2 md:px-3 space-y-1.5 py-3 ${isSidebarCollapsed ? 'md:px-2' : ''}`}>
             <button
               onClick={() => {
                 setActiveTab('cuentacorriente')
@@ -4036,7 +4037,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
         </div>
 
         {/* Footer info & Logout */}
-        <div className={`p-3 md:p-3.5 border-t border-slate-800 bg-slate-900/50 space-y-2.5 ${isSidebarCollapsed ? 'md:p-2.5' : ''}`}>
+        <div className={`shrink-0 p-3 md:p-3.5 border-t border-slate-800 bg-slate-900/50 space-y-2.5 ${isSidebarCollapsed ? 'md:p-2.5' : ''}`}>
           <div className={`flex items-center justify-between ${isSidebarCollapsed ? 'md:flex-col md:gap-2 md:items-center' : ''}`}>
             <div className="flex items-center gap-2.5 min-w-0">
               <div
