@@ -115,6 +115,11 @@ const sortPeriodsChronologically = (periodList = []) => {
   })
 }
 
+// Tablas maestras: siempre en MAYÚSCULAS y sin repetidos (ignorando mayúsculas/minúsculas)
+const mayus = (t) => String(t ?? '').trim().replace(/\s+/g, ' ').toUpperCase()
+const listaMayus = (arr = []) => Array.from(new Set(arr.filter((x) => x != null && String(x).trim()).map(mayus)))
+const cuitMayus = (obj = {}) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [mayus(k), v]))
+
 const sortAlphabetical = (arr = []) => {
   return [...arr].sort((a, b) => (a || '').localeCompare(b || '', 'es', { sensitivity: 'base' }))
 }
@@ -835,16 +840,16 @@ export default function App() {
     const base = { ...defaultMaestros, ...(initialData.maestros || {}) }
     const sorted = {}
     Object.keys(base).forEach((k) => {
-      sorted[k] = Array.isArray(base[k]) ? sortAlphabetical(base[k]) : base[k]
+      sorted[k] = Array.isArray(base[k]) ? sortAlphabetical(listaMayus(base[k])) : base[k]
     })
     return sorted
   })
   const [maestrosCuit, setMaestrosCuit] = useState(() => {
     try {
       const saved = localStorage.getItem('maestros_cuit_v1')
-      if (saved) return { ...defaultMaestrosCuit, ...JSON.parse(saved) }
+      if (saved) return cuitMayus({ ...defaultMaestrosCuit, ...JSON.parse(saved) })
     } catch (e) {}
-    return defaultMaestrosCuit
+    return cuitMayus(defaultMaestrosCuit)
   })
 
   useEffect(() => {
@@ -907,7 +912,7 @@ export default function App() {
           if (!item.nombre) return
           if (item.categoria === '__CUIT_RECORD__' && item.nombre.includes(':::')) {
             const [ent, c] = item.nombre.split(':::')
-            if (ent && c) cuitMap[ent] = c
+            if (ent && c) cuitMap[mayus(ent)] = c
             return
           }
           if (item.categoria === PERIODO_CERRADO_CATEGORIA) {
@@ -920,10 +925,10 @@ export default function App() {
           }
           if (!grouped[item.categoria]) grouped[item.categoria] = []
           if (item.nombre.startsWith('__CAT_LABEL__:')) {
-            dynamicLabels[item.categoria] = item.nombre.replace('__CAT_LABEL__:', '')
+            dynamicLabels[item.categoria] = mayus(item.nombre.replace('__CAT_LABEL__:', ''))
           } else if (item.nombre.startsWith('__CATEGORY_HEADER__')) {
             const customName = item.nombre.replace('__CATEGORY_HEADER__', '').replace(/^:/, '')
-            if (customName) dynamicLabels[item.categoria] = customName
+            if (customName) dynamicLabels[item.categoria] = mayus(customName)
           } else {
             grouped[item.categoria].push(item.nombre)
           }
@@ -931,7 +936,7 @@ export default function App() {
         setMaestros((prev) => {
           const merged = { ...prev }
           Object.keys(grouped).forEach((cat) => {
-            const combined = Array.from(new Set([...(merged[cat] || []), ...grouped[cat]]))
+            const combined = listaMayus([...(merged[cat] || []), ...grouped[cat]])
             merged[cat] = sortAlphabetical(combined)
           })
           return merged
@@ -1245,7 +1250,8 @@ export default function App() {
 
   // Handlers for Tablas Maestras con Supabase
   const handleAddItem = async (catalogKey) => {
-    const trimmed = newItemName.trim()
+    // Las tablas maestras se guardan siempre en MAYÚSCULAS
+    const trimmed = newItemName.trim().replace(/\s+/g, ' ').toUpperCase()
     const trimmedCuit = newItemCuit.trim()
     if (!trimmed) return
 
@@ -1309,7 +1315,7 @@ export default function App() {
     }
     const yy = String(anioCompleto % 100).padStart(2, '0')
     const existentes = new Set((maestros.conceptosHonorarios || []).map((c) => String(c).trim().toLowerCase()))
-    const nuevos = MESES_HON.map((m) => `Hon ${m} ${yy}`).filter((n) => !existentes.has(n.toLowerCase()))
+    const nuevos = MESES_HON.map((m) => `HON ${m.toUpperCase()} ${yy}`).filter((n) => !existentes.has(n.toLowerCase()))
     if (nuevos.length === 0) {
       alert(`Los 12 períodos de honorarios de 20${yy} ya existen.`)
       return
@@ -1362,7 +1368,7 @@ ${nuevos.join(', ')}`)) return
 
   const handleCreateCategory = async (e) => {
     e.preventDefault()
-    const trimmed = newCategoryName.trim()
+    const trimmed = newCategoryName.trim().replace(/\s+/g, ' ').toUpperCase()
     if (!trimmed) return
     const key = trimmed.replace(/\s+/g, '_')
     if (maestros[key] || maestros[trimmed]) {
@@ -1446,7 +1452,7 @@ ${nuevos.join(', ')}`)) return
   const handleSaveEdit = async () => {
     if (!editingItem) return
     const { catalogKey, oldVal, newVal, newCuit } = editingItem
-    const trimmed = newVal.trim()
+    const trimmed = newVal.trim().replace(/\s+/g, ' ').toUpperCase()
     const trimmedCuit = (newCuit || '').trim()
     if (!trimmed) return
 
@@ -2337,7 +2343,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
 
     periodMovs.forEach((m) => {
       if (m.rubro === 'INGRESOS') return
-      const s = m.realizadoEn || 'Policlinica AMOS'
+      const s = m.realizadoEn || 'POLICLINICA AMOS'
       const amount = Number(m.pagosS || 0) + Number(m.netoPagadoMed || 0)
       sedeMap[s] = (sedeMap[s] || 0) + amount
     })
@@ -5791,7 +5797,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                       required
                       placeholder={`Nombre / Razón Social para ${catalogLabels[activeCatalogTab] || activeCatalogTab}...`}
                       value={newItemName}
-                      onChange={(e) => setNewItemName(e.target.value)}
+                      onChange={(e) => setNewItemName(e.target.value.toUpperCase())}
                       className="flex-1 min-w-[170px] bg-slate-950 border border-slate-800 rounded-xl px-3 sm:px-4 py-2 sm:py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 font-medium"
                     />
                     {['proveedores', 'medicos', 'empleados'].includes(activeCatalogTab) && (
@@ -5954,7 +5960,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                                   placeholder="Nombre o Razón Social..."
                                   value={editingItem.newVal}
                                   onChange={(e) =>
-                                    setEditingItem({ ...editingItem, newVal: e.target.value })
+                                    setEditingItem({ ...editingItem, newVal: e.target.value.toUpperCase() })
                                   }
                                   onKeyDown={(e) => {
                                     if (e.key === 'Enter') handleSaveEdit()
@@ -8664,7 +8670,7 @@ Un cheque figura como Pendiente mientras NO tenga cargada una Fecha de Pago / Co
                   autoFocus
                   placeholder="Ej: Insumos de Farmacia, Convenios, Bancos..."
                   value={newCategoryName}
-                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  onChange={(e) => setNewCategoryName(e.target.value.toUpperCase())}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 font-medium"
                 />
               </div>
